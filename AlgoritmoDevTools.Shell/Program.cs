@@ -16,7 +16,8 @@ static class Program
         // Arranque después de actualizar: la versión anterior largó ésta y se está cerrando. Hay que
         // dejarla terminar antes de seguir, porque hasta que no cierre sigue ejecutando el archivo
         // que el paso siguiente va a borrar. Los argumentos se descartan: el verbo era para esto.
-        if (args.Length > 0 && args[0] == Actualizador.VerboReinicio)
+        var trasActualizar = args.Length > 0 && args[0] == Actualizador.VerboReinicio;
+        if (trasActualizar)
         {
             Actualizador.EsperarAlQueActualizo(args.Length > 1 ? args[1] : null);
             args = [];
@@ -35,8 +36,8 @@ static class Program
         if (EjecutarAccionDirecta(args)) return;
 
         // La ventana es la HTML. La clasica de Windows Forms se retiro: un acceso directo viejo con
-        // --clasico cae aca y abre esta.
-        Application.Run(new MainFormBlazor());
+        // --clasico cae aca y abre esta. Una sola por usuario, salvo en desarrollo (ver VentanaUnica).
+        VentanaUnica.Ejecutar(() => new MainFormBlazor(), trasActualizar);
     }
 
     /// <summary>
@@ -86,7 +87,7 @@ static class Program
                 return true;
 
             case VerboHtml:
-                Application.Run(new MainFormBlazor());
+                VentanaUnica.Ejecutar(() => new MainFormBlazor());
                 return true;
 
             case MenuContextualPerfiles.VerboUsar:

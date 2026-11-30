@@ -40,6 +40,12 @@ Queda **un solo archivo**, `DevTools.exe`, en `AlgoritmoDevTools.Shell/bin/Relea
 | `--widget` | El widget de bandeja, sin ventana principal |
 | verbos del menú contextual | Ejecuta la acción y sale, sin abrir nada |
 
+**La ventana es una sola por usuario** (`Shell/VentanaUnica.cs`). Abrirla otra vez —desde el widget, un acceso directo o el menú de inicio— trae al frente la que ya está abierta, restaurándola si estaba minimizada, en lugar de abrir una segunda: las dos compartirían la configuración, las tareas desacopladas y el estado del entorno, y se pisarían. El proceso nuevo le avisa a la ventana abierta con un evento con nombre y le cede el primer plano (`AllowSetForegroundWindow`); sin eso Windows sólo haría titilar el botón en la barra de tareas.
+
+- **En desarrollo no aplica**: con compilación Debug o con el depurador enganchado no se toma el mutex, así que se puede abrir una copia desde Visual Studio al lado del DevTools instalado sin que una bloquee o traiga al frente a la otra.
+- **Después de actualizar**, la versión nueva arranca mientras la anterior todavía se cierra y tiene el mutex. En ese caso espera hasta 30 segundos a que lo suelte, en vez de creer que ya hay otra abierta e irse sin mostrar nada.
+- El widget y la barra del entorno tienen su propio mutex y no cuentan: pueden estar corriendo con la ventana abierta o cerrada.
+
 ## Las herramientas
 
 Cada una tiene su documento de referencia, con sus reglas, sus decisiones y sus trampas:
