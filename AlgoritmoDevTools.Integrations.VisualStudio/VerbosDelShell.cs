@@ -18,4 +18,9 @@ internal static class VerbosDelShell
     public const string Remove = "--comando-remove";
     public const string Update = "--comando-update";
     public const string Elegir = "--comando-elegir";
+
+    /// <summary>Pide al Shell la respuesta por la salida estándar. Original en <c>MenuContextualComandos</c>.</summary>
+    public const string VariableDeRespuesta = "ALGORITMO_DEVTOOLS_RESPUESTA";
+
+    public const string RespuestaPorSalida = "salida-estandar";
 }

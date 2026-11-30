@@ -1,3 +1,4 @@
+using System.Text;
 using AlgoritmoDevTools.Core.Infrastructure;
 using AlgoritmoDevTools.Integrations.SoftCerealCore;
 using AlgoritmoDevTools.Tools.CommandsMaker.Dialogs;
@@ -12,7 +13,15 @@ namespace AlgoritmoDevTools.Shell;
 /// Acá no se confirma nada ni se avisa el resultado, al revés que en
 /// <see cref="PerfilesSinVentana"/>: copiar al portapapeles no toca el proyecto ni la base, y el
 /// comando ya queda listo para pegar. Las únicas ventanas que aparecen son la que pide el nombre
-/// de la migración en Add-Migration, la de elegir dominio, y los errores.
+/// de elegir dominio y los errores.
+///
+/// <para>
+/// Cuando lo lanza la extensión de Visual Studio (variable <see cref="MenuContextualComandos.VariableDeRespuesta"/>),
+/// el resultado va además por la salida estándar —<c>OK</c> o <c>ERROR</c> en la primera línea y el comando o el
+/// mensaje después— y los errores no abren ventana: la extensión copia el comando ella misma y muestra el error
+/// dentro de Visual Studio. Un cartel de este proceso quedaría detrás del IDE, sin foco, y el usuario pegaría el
+/// comando anterior creyendo que es el nuevo.
+/// </para>
 /// </summary>
 internal static class ComandosSinVentana
 {
@@ -55,7 +64,8 @@ internal static class ComandosSinVentana
             return;
         }
 
-        using var dialogo = new ElegirDominioDialog(dominios, repositorio.GetUltimoDominio());
+        // Encima de todo: lanzado desde Visual Studio, el diálogo nace sin foco y quedaría detrás del IDE.
+        using var dialogo = new ElegirDominioDialog(dominios, repositorio.GetUltimoDominio()) { TopMost = true };
         if (dialogo.ShowDialog() != DialogResult.OK) return;
 
         // Elegir no ejecuta ningún comando: deja el dominio activo y reescribe el menú, para que
@@ -75,24 +85,81 @@ internal static class ComandosSinVentana
     /// </summary>
     private static void Copiar(Func<string> armar, string dominio)
     {
+        string comando;
         try
         {
             // Sin perfil activo el generador no tiene conexión: el error se muestra en lugar de copiar algo inútil.
-            var comando = armar();
+            comando = armar();
+        }
+        catch (Exception ex)
+        {
+            Fallar($"No se pudo armar el comando:\n\n{ex.Message}");
+            return;
+        }
 
+        var paraLaExtension = LaPideLaExtension;
+        if (paraLaExtension)
+        {
+            Responder("OK", comando);
+        }
+
+        try
+        {
             // copy: true es lo que deja el texto en el portapapeles DESPUÉS de que este proceso
             // termina. Sin eso, el comando se perdería al salir, que es lo que pasa siempre acá:
-            // el exe arranca, copia y se cierra enseguida.
-            Clipboard.SetDataObject(comando, copy: true);
+            // el exe arranca, copia y se cierra enseguida. Los reintentos cubren al portapapeles
+            // tomado por otro proceso (Visual Studio lo abre seguido), que de otro modo falla al primer intento.
+            Clipboard.SetDataObject(comando, copy: true, retryTimes: 10, retryDelay: 100);
+        }
+        catch (Exception ex) when (!paraLaExtension)
+        {
+            Fallar($"No se pudo copiar el comando:\n\n{ex.Message}");
+            return;
+        }
+        catch (Exception)
+        {
+            // La extensión ya tiene el comando por la salida estándar y lo copia ella.
+        }
 
+        try
+        {
             var repositorio = AbrirRepositorio();
             repositorio.RegistrarUso(dominio);
             MenuContextualComandos.Sincronizar(repositorio.GetAll(), repositorio.GetRecientes());
         }
-        catch (Exception ex)
+        catch (Exception)
         {
-            MessageBox.Show($"No se pudo copiar el comando:\n\n{ex.Message}",
-                TITULO, MessageBoxButtons.OK, MessageBoxIcon.Error);
+            // Recordar el dominio es un extra: el comando ya está copiado.
+        }
+    }
+
+    private static bool LaPideLaExtension =>
+        Environment.GetEnvironmentVariable(MenuContextualComandos.VariableDeRespuesta) == MenuContextualComandos.RespuestaPorSalida;
+
+    private static void Fallar(string mensaje)
+    {
+        if (LaPideLaExtension)
+        {
+            Responder("ERROR", mensaje);
+            return;
+        }
+        MessageBox.Show(mensaje, TITULO, MessageBoxButtons.OK, MessageBoxIcon.Error);
+    }
+
+    /// <summary>
+    /// Escribe la respuesta en la salida estándar. Se abre el flujo crudo en UTF-8 y no se usa <c>Console.Out</c>:
+    /// el proceso no tiene consola y la página de códigos de la consola rompería los acentos del mensaje.
+    /// </summary>
+    private static void Responder(string estado, string texto)
+    {
+        try
+        {
+            using var salida = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false));
+            salida.Write($"{estado}\n{texto}");
+        }
+        catch (Exception)
+        {
+            // Sin salida estándar no hay a quién responder: el portapapeles sigue siendo el camino.
         }
     }
 }

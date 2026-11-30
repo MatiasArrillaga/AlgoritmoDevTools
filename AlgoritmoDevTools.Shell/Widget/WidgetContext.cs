@@ -166,9 +166,9 @@ internal sealed class WidgetContext : ApplicationContext
         // Los handlers leen _dominioActivo y no una variable capturada, porque el dominio puede
         // cambiar con este mismo menú abierto.
         _itemsDeComando.Clear();
-        AgregarComando(raiz, "Add-Migration ({0})", () => ComandosSinVentana.Add(_dominioActivo));
-        AgregarComando(raiz, "Remove-Migration ({0})", () => ComandosSinVentana.Remove(_dominioActivo));
-        AgregarComando(raiz, "Update-Database ({0})", () => ComandosSinVentana.Update(_dominioActivo));
+        AgregarComando(raiz, "migrations add ({0})", () => ComandosSinVentana.Add(_dominioActivo));
+        AgregarComando(raiz, "migrations remove ({0})", () => ComandosSinVentana.Remove(_dominioActivo));
+        AgregarComando(raiz, "database update ({0})", () => ComandosSinVentana.Update(_dominioActivo));
 
         return raiz;
     }

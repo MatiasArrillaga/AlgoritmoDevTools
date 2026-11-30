@@ -26,7 +26,7 @@
       cambio que se vaya a instalar: el VS Installer toma la misma versión como "ya instalada" y no
       reemplaza nada, así que sin subirla se prueba el binario viejo creyendo que es el nuevo.
     -->
-    <Version>1.6.0</Version>
+    <Version>1.7.0</Version>
 
     <!--
       CEE0027 pide que los textos del menú salgan de string-resources.json referenciados como

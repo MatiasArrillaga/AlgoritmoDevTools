@@ -18,18 +18,29 @@ destino estaba en la misma pantalla, a un panel de distancia.
 Clic derecho **dentro de la Consola del Administrador de paquetes**:
 
 ```
-Commands Maker ▸
+Migraciones ▸
     Elegir dominio...
     ────────────────
-    Add-Migration (Cereales)
-    Remove-Migration (Cereales)
-    Update-Database (Cereales)
+    migrations add (Cereales)
+    migrations remove (Cereales)
+    database update (Cereales)
 ```
 
-Un solo nivel: el menú arranca en *Commands Maker*, sin un *DevTools* arriba, y en su propia sección
-del menú. Los tres comandos dejan el comando en el portapapeles y
-hay que pegarlo con Ctrl+V — que se escriba solo se probó y no se puede (sección 8); ninguno abre
-ventana. "Elegir dominio" abre el diálogo
+Un solo nivel: el menú arranca en *Migraciones*, sin un *DevTools* arriba, y en su propia sección
+del menú. Los tres ítems llevan el nombre del comando de `./ef.ps1` que copian (desde la 1.7.0; antes
+decían `Add-Migration`, `Remove-Migration` y `Update-Database`, los cmdlets de la consola que DevTools
+ya no genera). El comando queda en el portapapeles y hay que pegarlo con Ctrl+V — que se escriba solo
+se probó y no se puede (sección 8); ninguno abre ventana. `./ef.ps1` está en la raíz de AlgoritmoCore,
+junto a `AlgoritmoCore.sln`, que es donde la consola queda parada al abrir la solución.
+
+**Quién copia al portapapeles.** La extensión lanza DevTools con la variable de entorno
+`ALGORITMO_DEVTOOLS_RESPUESTA=salida-estandar` y le lee la salida: `OK` o `ERROR` en la primera línea,
+y el comando o el mensaje después (`RespuestaDeDevTools`). Con `OK` **la extensión escribe el
+portapapeles ella misma** (`Portapapeles`, hilo STA de WPF y reintentos, porque Visual Studio lo
+tiene tomado seguido); con `ERROR` lo muestra con un aviso de Visual Studio. Antes copiaba sólo el
+Shell, y si fallaba —sin perfil activo, portapapeles ocupado— su cartel nacía sin foco detrás del
+IDE: no se veía, y Ctrl+V pegaba el comando anterior creyendo que era el nuevo. El Shell sigue
+copiando también, así que un DevTools anterior, que no responde por la salida, funciona como antes. "Elegir dominio" abre el diálogo
 de DevTools y al cerrarse los tres ítems de arriba cambian de texto solos.
 
 **También aparece al hacer clic derecho sobre un archivo de código**, y eso no se puede evitar: la
@@ -411,19 +422,25 @@ Que no haya tope importa: hay reportes de que un manifiesto con `[17.0, 18.0)` f
 | `ExtensionEntrypoint` | Metadatos de la extensión |
 | `MenusDeDevTools` | El árbol del menú y contra qué grupo de VS se ancla |
 | `MenuDelExplorador` | Lee ejecutable y dominio del registro; avisa cuando el dominio cambió |
-| `ComandoDelCommandsMaker` | Lanza DevTools, espera, reporta errores, y define `SoloEnLaConsolaDePaquetes` |
+| `ComandoDelCommandsMaker` | Lanza DevTools, espera, reporta errores; `CopiarDesdeDevToolsAsync` pide el comando por la salida estándar y lo copia |
+| `RespuestaDeDevTools` | Interpreta la salida del Shell (`OK`/`ERROR` + texto); null si es un DevTools anterior |
+| `Portapapeles` | Escribe el portapapeles en un hilo STA, con reintentos |
 | `ComandoDeMigracion` | Lo común a los tres: el texto con el dominio entre paréntesis |
-| `VerbosDelShell` | Los cuatro verbos, duplicados del Commands Maker |
+| `VerbosDelShell` | Los cuatro verbos y la variable de respuesta, duplicados de `MenuContextualComandos` |
 
 ## 14. Qué tendrían que cubrir las pruebas
 
 - `MenuDelExplorador.Interpretar` con la línea real del registro, con rutas con espacios, con un
   dominio con espacios, y con basura — tiene que devolver null y nunca tirar excepción.
 - Que los cuatro verbos de `VerbosDelShell` sigan coincidiendo con `MenuContextualComandos`.
+- `RespuestaDeDevTools.Interpretar` con `OK`, `ERROR` (con `\r\n` y mensajes de varias líneas) y
+  salidas sin formato, que tienen que dar null (`RespuestaDeDevToolsTest`).
 
 ## 15. Deuda conocida
 
-- **Los verbos están duplicados** (`VerbosDelShell` vs `MenuContextualComandos`) y nada los ata. Si
+- **Los verbos y la variable de respuesta están duplicados** (`VerbosDelShell` vs `MenuContextualComandos`) y nada los ata.
+  Si la variable deja de coincidir, el Shell no responde por la salida y se vuelve al camino viejo:
+  copia él y los errores quedan detrás del IDE. Si
   uno cambia y el otro no, el síntoma es que el ítem *no hace nada*: el Shell cae en el `switch` sin
   coincidir y termina abriendo la ventana principal. Lo mismo vale para la ruta del grupo en el
   registro (`20Comandos`), espejo de `CLAVE_DEL_GRUPO`.

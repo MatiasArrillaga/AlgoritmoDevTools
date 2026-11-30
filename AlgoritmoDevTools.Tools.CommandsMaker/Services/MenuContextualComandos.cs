@@ -8,12 +8,12 @@ namespace AlgoritmoDevTools.Tools.CommandsMaker.Services;
 ///
 /// <code>
 /// DevTools ▸
-///     Commands Maker ▸
+///     Migraciones ▸
 ///         Elegir dominio...                  ← cambia el dominio activo
 ///         ────────────────
-///         Add-Migration (Cereales)           ← los tres, sobre el dominio activo
-///         Remove-Migration (Cereales)
-///         Update-Database (Cereales)
+///         migrations add (Cereales)          ← los tres, sobre el dominio activo (./ef.ps1)
+///         migrations remove (Cereales)
+///         database update (Cereales)
 /// </code>
 ///
 /// <para>
@@ -37,11 +37,19 @@ namespace AlgoritmoDevTools.Tools.CommandsMaker.Services;
 public static class MenuContextualComandos
 {
     public const string VerboAdd = "--comando-add";
+
+    /// <summary>
+    /// Variable de entorno con la que la extensión de Visual Studio pide la respuesta por la salida estándar
+    /// (ver <c>ComandosSinVentana</c>). Duplicada en <c>VerbosDelShell</c> de la extensión: si cambia, cambiar las dos.
+    /// </summary>
+    public const string VariableDeRespuesta = "ALGORITMO_DEVTOOLS_RESPUESTA";
+
+    public const string RespuestaPorSalida = "salida-estandar";
     public const string VerboRemove = "--comando-remove";
     public const string VerboUpdate = "--comando-update";
     public const string VerboElegir = "--comando-elegir";
 
-    private const string TEXTO_DEL_GRUPO = "Commands Maker";
+    private const string TEXTO_DEL_GRUPO = "Migraciones";
 
     /// <summary>Clave del grupo dentro de la raíz. El prefijo numérico define el orden en el menú.</summary>
     private const string CLAVE_DEL_GRUPO = "20Comandos";
@@ -123,9 +131,9 @@ public static class MenuContextualComandos
     {
         // Ninguno abre ventana: los tres copian el comando y listo. El nombre de la migración
         // de Add sale del sugerido, no se pregunta.
-        MenuContextualDevTools.EscribirItem(RutaDelGrupo, "10Add", $"Add-Migration ({dominio})", $"{VerboAdd} {dominio}", separadorAntes: true);
-        MenuContextualDevTools.EscribirItem(RutaDelGrupo, "11Remove", $"Remove-Migration ({dominio})", $"{VerboRemove} {dominio}");
-        MenuContextualDevTools.EscribirItem(RutaDelGrupo, "12Update", $"Update-Database ({dominio})", $"{VerboUpdate} {dominio}");
+        MenuContextualDevTools.EscribirItem(RutaDelGrupo, "10Add", $"migrations add ({dominio})", $"{VerboAdd} {dominio}", separadorAntes: true);
+        MenuContextualDevTools.EscribirItem(RutaDelGrupo, "11Remove", $"migrations remove ({dominio})", $"{VerboRemove} {dominio}");
+        MenuContextualDevTools.EscribirItem(RutaDelGrupo, "12Update", $"database update ({dominio})", $"{VerboUpdate} {dominio}");
     }
 
     private static string? IconoDeLaTool()

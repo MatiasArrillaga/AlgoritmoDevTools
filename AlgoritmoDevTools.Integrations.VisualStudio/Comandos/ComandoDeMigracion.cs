@@ -8,7 +8,7 @@ namespace AlgoritmoDevTools.Integrations.VisualStudio.Comandos;
 ///
 /// El texto se arma en <see cref="InitializeAsync"/> y no en la configuración del comando porque
 /// Visual Studio lee esa configuración del manifiesto, antes de cargar la extensión: ahí el dominio
-/// todavía no se puede consultar. Lo que queda compilado es el nombre pelado («Add-Migration») y
+/// todavía no se puede consultar. Lo que queda compilado es el nombre pelado («migrations add») y
 /// recién al cargar se le agrega el dominio.
 /// </summary>
 internal abstract class ComandoDeMigracion : ComandoDelCommandsMaker
@@ -18,7 +18,7 @@ internal abstract class ComandoDeMigracion : ComandoDelCommandsMaker
     {
     }
 
-    /// <summary>El comando de EF Core, tal como se muestra: <c>Add-Migration</c>.</summary>
+    /// <summary>El comando de <c>./ef.ps1</c>, tal como se muestra: <c>migrations add</c>.</summary>
     protected abstract string Nombre { get; }
 
     /// <summary>Con qué se relanza DevTools. Uno de <see cref="VerbosDelShell"/>.</summary>
@@ -32,7 +32,7 @@ internal abstract class ComandoDeMigracion : ComandoDelCommandsMaker
     }
 
     public override Task ExecuteCommandAsync(IClientContext context, CancellationToken cancellationToken)
-        => EjecutarEnDevToolsAsync(entrada => $"{Verbo} {entrada.Dominio}", cancellationToken);
+        => CopiarDesdeDevToolsAsync(entrada => $"{Verbo} {entrada.Dominio}", cancellationToken);
 
     /// <summary>
     /// Sin el menú del explorador instalado queda el nombre pelado: el ítem igual se muestra, y al

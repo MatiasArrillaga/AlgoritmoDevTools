@@ -9,12 +9,12 @@ namespace AlgoritmoDevTools.Integrations.VisualStudio;
 /// <b>Consola del Administrador de paquetes</b>:
 ///
 /// <code>
-/// Commands Maker ▸
+/// Migraciones ▸
 ///     Elegir dominio...
 ///     ────────────────
-///     Add-Migration (Cereales)
-///     Remove-Migration (Cereales)
-///     Update-Database (Cereales)
+///     migrations add (Cereales)
+///     migrations remove (Cereales)
+///     database update (Cereales)
 /// </code>
 ///
 /// Referencia funcional y técnica:
@@ -30,7 +30,7 @@ internal class ExtensionEntrypoint : Extension
             version: this.ExtensionAssemblyVersion,
             publisherName: "Algoritmo",
             displayName: "Algoritmo DevTools",
-            description: "Los comandos de migración del Commands Maker, en el clic derecho de la Consola del Administrador de paquetes."),
+            description: "Los comandos de migración (./ef.ps1) de DevTools, en el clic derecho de la Consola del Administrador de paquetes."),
     };
 }
 
@@ -106,7 +106,7 @@ internal static class MenusDeDevTools
     /// <c>Placements</c>, <c>TooltipText</c> y <c>Type</c>.
     /// </summary>
     [VisualStudioContribution]
-    public static MenuConfiguration MenuCommandsMaker => new("Commands Maker")
+    public static MenuConfiguration MenuCommandsMaker => new("Migraciones")
     {
         Children =
         [

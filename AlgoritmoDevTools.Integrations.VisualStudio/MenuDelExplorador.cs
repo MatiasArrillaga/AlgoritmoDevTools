@@ -42,7 +42,7 @@ internal static class MenuDelExplorador
 
     /// <summary>
     /// De qué ítem se lee. Cualquiera de los tres sirve —los tres llevan el mismo dominio y el mismo
-    /// exe—; se toma Add-Migration porque es el que siempre está cuando el grupo existe.
+    /// exe—; se toma migrations add porque es el que siempre está cuando el grupo existe.
     /// </summary>
     private const string ITEM_DE_REFERENCIA = "10Add";
 

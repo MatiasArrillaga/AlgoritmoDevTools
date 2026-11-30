@@ -1,4 +1,5 @@
 ﻿using System.Diagnostics;
+using System.Text;
 using Microsoft.VisualStudio.Extensibility;
 using Microsoft.VisualStudio.Extensibility.Commands;
 using Microsoft.VisualStudio.Extensibility.Shell;
@@ -40,8 +41,8 @@ internal abstract class ComandoDelCommandsMaker : Command
     // conserva el código por si algún día cambia.
 
     private const string FALTA_EL_MENU =
-        "El Commands Maker todavía no está en el menú contextual de Windows.\n\n" +
-        "Abrí Algoritmo DevTools, entrá al Commands Maker e instalá el menú contextual: " +
+        "Migraciones todavía no está en el menú contextual de Windows.\n\n" +
+        "Abrí Algoritmo DevTools, entrá a Configuraciones e instalá el menú contextual de Migraciones: " +
         "esta extensión lee de ahí el dominio activo y la ubicación del ejecutable.";
 
     protected ComandoDelCommandsMaker(VisualStudioExtensibility extensibility)
@@ -85,6 +86,73 @@ internal abstract class ComandoDelCommandsMaker : Command
         // El dominio activo puede haber cambiado —seguro si fue "Elegir dominio", posiblemente si
         // fue uno de los tres, porque el Shell registra el uso—, así que los ítems rehacen su texto.
         MenuDelExplorador.NotificarCambio();
+    }
+
+    /// <summary>
+    /// Pide el comando a DevTools por la salida estándar y lo copia acá. El Shell también lo copia, pero el
+    /// portapapeles se escribe desde este proceso para no depender de que el otro lo haya logrado, y los errores
+    /// se muestran dentro de Visual Studio: un cartel del Shell, lanzado sin foco, quedaba detrás del IDE y el
+    /// usuario pegaba el comando anterior creyendo que era el nuevo.
+    /// </summary>
+    protected async Task CopiarDesdeDevToolsAsync(Func<EntradaDelMenu, string> argumentos, CancellationToken cancellationToken)
+    {
+        var entrada = MenuDelExplorador.Leer();
+        if (entrada is null)
+        {
+            await AvisarAsync(FALTA_EL_MENU, cancellationToken);
+            return;
+        }
+
+        string salida;
+        try
+        {
+            var arranque = new ProcessStartInfo(entrada.Ejecutable, argumentos(entrada))
+            {
+                UseShellExecute = false,
+                RedirectStandardOutput = true,
+                StandardOutputEncoding = new UTF8Encoding(false),
+                CreateNoWindow = true
+            };
+            arranque.Environment[VerbosDelShell.VariableDeRespuesta] = VerbosDelShell.RespuestaPorSalida;
+
+            using var proceso = Process.Start(arranque);
+            if (proceso is null)
+            {
+                await AvisarAsync("No se pudo iniciar Algoritmo DevTools.", cancellationToken);
+                return;
+            }
+
+            salida = await proceso.StandardOutput.ReadToEndAsync(cancellationToken);
+            await proceso.WaitForExitAsync(cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            await AvisarAsync($"No se pudo ejecutar la acción:\n\n{ex.Message}", cancellationToken);
+            return;
+        }
+        finally
+        {
+            // El Shell registra el uso del dominio y reescribe el menú: los ítems rehacen su texto.
+            MenuDelExplorador.NotificarCambio();
+        }
+
+        var respuesta = RespuestaDeDevTools.Interpretar(salida);
+        if (respuesta is null)
+        {
+            // DevTools anterior a la respuesta por salida estándar: el comando lo copió él, como antes.
+            return;
+        }
+        if (!respuesta.Ok)
+        {
+            await AvisarAsync(respuesta.Texto, cancellationToken);
+            return;
+        }
+
+        var error = await Portapapeles.CopiarAsync(respuesta.Texto);
+        if (error is not null)
+        {
+            await AvisarAsync($"No se pudo copiar el comando al portapapeles:\n\n{error}", cancellationToken);
+        }
     }
 
     protected Task AvisarAsync(string mensaje, CancellationToken cancellationToken)
