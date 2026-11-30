@@ -91,7 +91,19 @@ public sealed class DomainRepository
         cmd.ExecuteNonQuery();
     }
 
+    /// <summary>
+    /// Dominios con migraciones según <c>catalog.json</c> del checkout. Si el checkout no trae catálogo,
+    /// cae en la lista editable guardada en SQLite.
+    /// </summary>
     public List<string> GetAll()
+    {
+        var catalogo = Perfiles.PerfilesService.Shared.Catalogo();
+        return catalogo is null
+            ? GetGuardados()
+            : catalogo.Migraciones().Select(m => m.Dominio).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
+    public List<string> GetGuardados()
     {
         var entries = new List<string>();
         using var db = _storage.OpenConnection();

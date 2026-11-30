@@ -37,4 +37,20 @@ public static class RutasDeTrabajo
 
     /// <summary>Raíz del repositorio de AlgoritmoCore.</summary>
     public static string AlgoritmoCore => Path.Combine(CarpetaDeRepositorios, NombreDeAlgoritmoCore);
+
+    /// <summary>Lanzador de la herramienta de desarrollo de AlgoritmoCore (<c>dev.ps1</c> en la raíz).</summary>
+    public static string DevScript => Path.Combine(AlgoritmoCore, "dev.ps1");
+
+    /// <summary>Carpeta de configuración de perfiles: <c>current</c>, <c>profiles/</c> y los locks.</summary>
+    public static string DevConfig => Path.Combine(AlgoritmoCore, "Dev", "Config");
+
+    /// <summary>Inventario compartido de dominios, servicios y contextos de migración.</summary>
+    public static string CatalogoDeDominios => Path.Combine(AlgoritmoCore, "Utils", "DomainCatalog", "catalog.json");
+
+    /// <summary>
+    /// Si el checkout tiene el modelo de perfiles de desarrollo (aislamiento SQL por dominio). Un
+    /// checkout anterior no lo tiene y las herramientas lo dicen en lugar de caer al modelo viejo.
+    /// </summary>
+    public static bool TieneModeloDePerfiles =>
+        File.Exists(Path.Combine(DevConfig, "DevelopmentProfile.psm1")) && File.Exists(DevScript);
 }

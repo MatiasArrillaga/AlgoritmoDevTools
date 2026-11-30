@@ -27,17 +27,11 @@ public sealed class ConfiguracionDevTools
     public string? TemaId { get; set; }
 
     /// <summary>
-    /// Último perfil del selector de servicios que se eligió. Vacío significa que no hay ninguno
-    /// elegido, o que se trabajó marcando servicios a mano.
-    /// </summary>
-    public string? UltimoPerfilDeTye { get; set; }
-
-    /// <summary>
     /// Con qué conexión se levantó el entorno local: servidor, base y cuándo, separados por barra
     /// vertical. Vacío significa que no hay entorno levantado desde acá.
     ///
     /// Se guarda porque la conexión no se puede averiguar mirando el entorno: cada servicio la lee
-    /// de los user-secrets al arrancar y se la queda. Si alguien la cambia después, los que ya están
+    /// del perfil de desarrollo al arrancar y se la queda. Si alguien la cambia después, los que ya están
     /// corriendo siguen con la anterior y no hay forma de notarlo salvo recordando con cuál arrancaron.
     /// </summary>
     public string? SelloDeConexion { get; set; }
@@ -64,6 +58,15 @@ public sealed class ConfiguracionDevTools
     /// siempre: la carpeta source/repos del perfil del usuario. Ver <see cref="RutasDeTrabajo"/>.
     /// </summary>
     public string? CarpetaDeRepositorios { get; set; }
+
+    /// <summary>
+    /// Si el Selector levanta con <c>dev.ps1 run --no-build</c>: más rápido, pero usa lo último que se compiló.
+    /// Vacío o true levanta sin compilar (el valor por defecto); false compila, lo seguro después de traer cambios.
+    /// </summary>
+    public bool? LevantarSinCompilar { get; set; }
+
+    /// <summary>Último escenario o grupo elegido en el Selector: se propone al volver a abrirlo.</summary>
+    public string? UltimoEscenario { get; set; }
 
     private static readonly Lazy<ConfiguracionDevTools> _compartida = new(Cargar);
 

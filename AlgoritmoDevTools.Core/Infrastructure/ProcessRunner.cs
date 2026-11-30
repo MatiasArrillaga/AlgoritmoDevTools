@@ -108,6 +108,96 @@ public static class ProcessRunner
         return new ProcessResult(process.ExitCode, salida.Result, errores.Result);
     }
 
+    /// <summary>
+    /// Corre un ejecutable entregando su salida <b>línea por línea mientras se produce</b>, para
+    /// procesos que tardan minutos (migraciones, aprovisionamiento) y cuya salida hay que ver en vivo.
+    /// stdout y stderr se leen en paralelo; el segundo argumento del callback dice si la línea vino
+    /// de stderr. No tira por el código de salida: lo devuelve en <see cref="ProcessResult"/>.
+    /// Al cancelar mata el árbol entero y relanza <see cref="OperationCanceledException"/>.
+    /// </summary>
+    /// <param name="stdIn">Texto que se escribe en la entrada estándar y se cierra. Es el canal para
+    /// datos sensibles: lo que va por argumentos queda visible en la línea de comandos del proceso.</param>
+    public static async Task<ProcessResult> RunStreamingAsync(
+        string fileName,
+        IEnumerable<string> arguments,
+        string? workingDirectory,
+        Action<string, bool>? alRecibirLinea,
+        string? stdIn = null,
+        CancellationToken cancellationToken = default)
+    {
+        var psi = new ProcessStartInfo
+        {
+            FileName = fileName,
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            StandardOutputEncoding = Encoding.UTF8,
+            StandardErrorEncoding = Encoding.UTF8,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            WorkingDirectory = workingDirectory ?? AppContext.BaseDirectory
+        };
+        foreach (var argumento in arguments) psi.ArgumentList.Add(argumento);
+
+        var salida = new StringBuilder();
+        var errores = new StringBuilder();
+        using var process = new Process { StartInfo = psi, EnableRaisingEvents = true };
+        process.OutputDataReceived += (_, e) =>
+        {
+            if (e.Data is null) return;
+            lock (salida) salida.AppendLine(e.Data);
+            alRecibirLinea?.Invoke(e.Data, false);
+        };
+        process.ErrorDataReceived += (_, e) =>
+        {
+            if (e.Data is null) return;
+            lock (errores) errores.AppendLine(e.Data);
+            alRecibirLinea?.Invoke(e.Data, true);
+        };
+
+        if (!process.Start())
+        {
+            throw new InvalidOperationException($"No se pudo iniciar '{fileName}'.");
+        }
+        process.BeginOutputReadLine();
+        process.BeginErrorReadLine();
+
+        try
+        {
+            // Sin escritura, la entrada se cierra igual: un script que lea stdin no queda esperando.
+            if (!string.IsNullOrEmpty(stdIn))
+            {
+                await process.StandardInput.WriteAsync(stdIn);
+            }
+            process.StandardInput.Close();
+        }
+        catch (IOException) { /* el proceso terminó antes de leer la entrada */ }
+
+        try
+        {
+            await process.WaitForExitAsync(cancellationToken);
+        }
+        catch (OperationCanceledException)
+        {
+            try
+            {
+                if (!process.HasExited)
+                {
+                    process.Kill(entireProcessTree: true);
+                }
+            }
+            catch { /* ya terminó o no se puede matar */ }
+            throw;
+        }
+
+        // WaitForExitAsync espera también el fin de los eventos de lectura asíncrona.
+        process.WaitForExit();
+        string textoSalida, textoErrores;
+        lock (salida) textoSalida = salida.ToString();
+        lock (errores) textoErrores = errores.ToString();
+        return new ProcessResult(process.ExitCode, textoSalida, textoErrores);
+    }
+
     private static string Execute(ProcessStartInfo psi, string? stdIn, CancellationToken cancellationToken)
     {
         using var process = Process.Start(psi)
