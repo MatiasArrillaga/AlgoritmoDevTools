@@ -53,7 +53,6 @@ public partial class CommandsMakerPagina : IDisposable
 
     private bool Ocupado => Tarea.Corriendo;
 
-    /// <summary>Por qué Retomar está o no habilitado: sólo tras un 31 fallido y con un dev.ps1 que acepte -FromDomain.</summary>
     /// <summary>Dominio del combo de "Sólo"; null hasta que se elige uno (se propone el de los comandos al abrir).</summary>
     private string? _soloElegido;
 
@@ -66,13 +65,17 @@ public partial class CommandsMakerPagina : IDisposable
     /// <summary>Dominio elegido a mano en el combo de "Desde"; null = se propone el que corresponde.</summary>
     private string? _desdeElegido;
 
+    /// <summary>Propuesta de "Desde" cuando no hay dónde retomar: el dominio de los comandos al abrir, y queda fija.</summary>
+    private string? _desdeInicial;
+
     /// <summary>
     /// Desde qué dominio se migra: el elegido en el combo; si no se eligió, donde quedó el último 31 (falló, se pausó o
-    /// se frenó); si no hay, el dominio de arriba.
+    /// se frenó); si no hay, el dominio de los comandos al abrir la pantalla. Igual que "Sólo", cambiar después el
+    /// combo de los comandos no lo arrastra.
     /// </summary>
     private string DesdeCodigo => _desdeElegido
         ?? (Tarea.HayQueRetomar ? Tarea.DominioQueFallo : null)
-        ?? CodigoDelDominio;
+        ?? (_desdeInicial ??= CodigoDelDominio);
 
     /// <summary>Un dominio por código, en el orden en que los recorre el 31 (el del catálogo).</summary>
     private IEnumerable<(string Codigo, string Nombre)> DominiosEnOrden => _migraciones
@@ -84,6 +87,7 @@ public partial class CommandsMakerPagina : IDisposable
         (d.Codigo, $"{d.Nombre} ({d.Codigo})"
             + (marcarDondeQuedo && Tarea.HayQueRetomar && d.Codigo == Tarea.DominioQueFallo ? " · donde quedó" : string.Empty)));
 
+    /// <summary>Por qué "Desde" está o no habilitado: hace falta un dev.ps1 que acepte -FromDomain.</summary>
     private string TituloDeRetomar => AccionesDePerfil.SoportaRetomar()
         ? $"dev.ps1 db 31 -FromDomain {DesdeCodigo}: migra desde ese dominio hasta el final, en el orden del catálogo."
         : "El dev.ps1 de tu checkout de AlgoritmoCore todavía no acepta -FromDomain: hace falta traer ese cambio.";
