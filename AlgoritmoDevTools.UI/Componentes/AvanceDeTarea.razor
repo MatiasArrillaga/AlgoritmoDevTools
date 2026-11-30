@@ -1,0 +1,75 @@
+﻿@* Referencia: AlgoritmoDevTools.Tools.Perfiles/README.referencia-tecnica-funcional-perfiles-de-desarrollo.md *@
+@using AlgoritmoDevTools.UI.Servicios
+
+@*
+    Avance de la tarea desacoplada de dev.ps1 (db 30, db 31, db adopt): línea de estado, barra de progreso y, si el 31
+    falló, el botón para retomarlo. La tarea sigue aunque DevTools se cierre; al volver a abrirla se retoma acá.
+*@
+
+@if (Tarea.Estado is { } tarea)
+{
+    <p class="linea-estado @(Tarea.Corriendo || Tarea.Detenida ? "estado-neutro" : Tarea.Codigo == 0 ? "estado-exito" : "estado-error")" style="margin-bottom:0">
+        @if (Tarea.Corriendo)
+        {
+            <span class="girando"></span> @tarea.Accion@(": ")@(Tarea.Progreso?.Texto ?? "iniciando")
+            @if (Tarea.PausaPedida)
+            {
+                @(" · se pausa al terminar este dominio")
+            }
+        }
+        else if (Tarea.Codigo == 0)
+        {
+            @($"{tarea.Accion}: terminó bien.")
+        }
+        else if (Tarea.Pausada)
+        {
+            @($"{tarea.Accion}: pausada antes de {Tarea.Progreso?.Dominio} ({Tarea.DominioQueFallo}). Reanudala con ▶.")
+        }
+        else if (Tarea.Frenada)
+        {
+            @($"{tarea.Accion}: frenada{(Tarea.DominioQueFallo is { } frenadoEn ? $" en {Tarea.Progreso?.Dominio} ({frenadoEn}); se reanuda desde ese dominio" : string.Empty)}.")
+        }
+        else
+        {
+            @($"{tarea.Accion}: falló{(Tarea.Progreso is { Dominio: not null } p ? $" en {p.Dominio} ({p.Codigo}), paso {p.Paso}" : string.Empty)}.")
+        }
+    </p>
+    <div class="barra-progreso @ClaseDeLaBarra" role="progressbar" aria-valuemin="0" aria-valuemax="100"
+         aria-valuenow="@Tarea.Porcentaje" title="@(Tarea.Porcentaje is { } avance ? $"{avance}%" : "En curso")">
+        <div style="@(Tarea.Porcentaje is { } porcentaje ? $"width:{porcentaje}%" : string.Empty)"></div>
+    </div>
+    @if (!Tarea.Detenida && Tarea.Error is { } error)
+    {
+        @* El error a la vista: sin esto hay que buscarlo en cientos de líneas de salida. *@
+        <div class="error-tarea">
+            <button type="button" class="btn btn-icono copiar-error" @onclick="() => Copiar(error)" aria-label="Copiar el error"
+                    title="Copiar el error completo: el resumen y el bloque del log desde el SQL que falló, con la pila.">@((MarkupString)IconosSvg.Copiar)</button>
+            <p><b>@(error.Causa ?? error.Paso ?? "dev.ps1 terminó con error: revisá la salida.")</b></p>
+            @if (error.Causa is not null && error.Paso is not null)
+            {
+                <p class="sub">@error.Paso</p>
+            }
+            @if (error.Migracion is not null)
+            {
+                <p class="sub">Migración: <span class="mono">@error.Migracion</span></p>
+            }
+            @if (error.Sugerencia is not null)
+            {
+                <p class="sub">@error.Sugerencia</p>
+            }
+        </div>
+    }
+    @if (Tarea.HayQueRetomar && AlRetomar.HasDelegate)
+    {
+        <div class="acciones" style="margin-top:0">
+            <button type="button" class="btn btn-secundario" disabled="@(Deshabilitado || !Tarea.PuedeRetomar)" @onclick="() => AlRetomar.InvokeAsync(Tarea.DominioQueFallo!)"
+                    title="@(Tarea.PuedeRetomar
+                        ? "Corre de nuevo dev.ps1 db 31 desde el dominio que falló hasta el final (-FromDomain)."
+                        : "El dev.ps1 de tu checkout de AlgoritmoCore todavía no acepta -FromDomain: hace falta traer ese cambio para retomar.")">Retomar desde @Tarea.DominioQueFallo</button>
+        </div>
+        @if (!Tarea.PuedeRetomar)
+        {
+            <p class="sub">Para retomar, el dev.ps1 del checkout tiene que aceptar <span class="mono">db 31 -FromDomain</span>; el tuyo todavía no lo trae.</p>
+        }
+    }
+}

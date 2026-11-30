@@ -18,7 +18,7 @@ namespace AlgoritmoDevTools.Shell;
 /// es que el contenido lo dibuja el motor de Edge —vía WebView2— en lugar de los controles de
 /// Windows Forms. Los servicios, el almacenamiento y la integración con los secretos no se tocan.
 ///
-/// Convive con <see cref="MainForm"/> mientras dure la migración: se abre con el verbo --html y así
+/// Convivió con la ventana clásica de Windows Forms mientras duró la migración: se abre con el verbo --html y así
 /// se pueden comparar las dos sin tener que elegir de entrada.
 ///
 /// Referencia funcional y técnica:
@@ -60,9 +60,13 @@ public sealed class MainFormBlazor : Form
         servicios.AddSingleton<IDialogosDelSistema>(new DialogosDelSistema(this));
         servicios.AddSingleton<IReinicioDeLaAplicacion>(new ReinicioDeLaAplicacion(this));
         servicios.AddSingleton<IVentanaPrincipal>(new VentanaPrincipal(this));
+        // Avisa en Windows cuando una tarea larga termina con DevTools en segundo plano.
+        servicios.AddSingleton<INotificacionesDeEscritorio>(new NotificacionesDeEscritorio(this));
         servicios.AddSingleton<IArchivosArrastrados>(_arrastre);
         servicios.AddSingleton<IZonaDeArrastre>(_zonaDeArrastre);
         servicios.AddSingleton<BarraDeEstado>();
+        // Única para la aplicación: la barra de estado muestra la tarea de dev.ps1 desde cualquier pantalla.
+        servicios.AddSingleton<TareaDePerfiles>();
 
         // Aparte de la barra: la barra muestra el estado de la pantalla en la que estas, y otra
         // pantalla lo pisa. Lo que termina mientras hacias otra cosa necesita algo que no se borre
@@ -189,7 +193,7 @@ public sealed class MainFormBlazor : Form
     /// ventana clásica: la clave de <see cref="ToolStorage"/> es la que aísla los datos de cada una,
     /// así que cambiarla acá dejaría a la herramienta sin su historial.
     ///
-    /// Secrets Manager comparte el almacenamiento "Shared" con el resto porque sus conexiones las
+    /// Las conexiones guardadas comparten el almacenamiento "Shared" porque las
     /// consumen también el menú contextual y las acciones sin ventana.
     /// </summary>
     private static void RegistrarServiciosDeHerramientas(IServiceCollection servicios)
@@ -197,7 +201,6 @@ public sealed class MainFormBlazor : Form
         servicios.AddSingleton(new BaselineRepository(new ToolStorage("ModelDriftChecker")));
         servicios.AddSingleton(new DomainRepository(new ToolStorage("CommandsMaker")));
         servicios.AddSingleton(new SavedConnectionsRepository(new ToolStorage("Shared")));
-        servicios.AddSingleton(new ProfileRepository(new ToolStorage("TyeServiceSelector")));
         servicios.AddSingleton(new PerfilRepository(new ToolStorage("DiskCleaner")));
         // El detector de logs necesita las conexiones guardadas, que son las de la clave "Shared".
         servicios.AddSingleton(sp => new EscaneoService(

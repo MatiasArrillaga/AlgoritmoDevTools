@@ -1,5 +1,5 @@
 ﻿using AlgoritmoDevTools.Core.Theming;
-using AlgoritmoDevTools.Integrations.SoftCerealCore;
+using AlgoritmoDevTools.Integrations.SoftCerealCore.Perfiles;
 using AlgoritmoDevTools.UI;
 using AlgoritmoDevTools.UI.Componentes;
 using AlgoritmoDevTools.UI.Servicios;
@@ -15,6 +15,9 @@ public partial class Shell : IDisposable
     private BarraDeEstado Estado { get; set; } = default!;
 
     [Inject]
+    private TareaDePerfiles Tarea { get; set; } = default!;
+
+    [Inject]
     private ServicioDeActualizaciones Actualizaciones { get; set; } = default!;
 
     [Inject]
@@ -23,17 +26,21 @@ public partial class Shell : IDisposable
     [Inject]
     private IReinicioDeLaAplicacion _reinicio { get; set; } = default!;
 
+    [Inject]
+    private INotificacionesDeEscritorio Notificaciones { get; set; } = default!;
+
     /// <summary>Qué está mostrando el panel central.</summary>
     private enum Vista { Home, Herramienta, Configuraciones }
 
     private readonly ServicioDeTemas _temas = ServicioDeTemas.Instancia;
-    private readonly SecretService _secretos = SecretService.Shared;
+    private readonly PerfilesService _perfiles = PerfilesService.Shared;
 
     private HerramientaUI? _seleccionada;
     private Vista _vista = Vista.Home;
     private string _descripcion = string.Empty;
     private string _servidor = "Servidor: -";
     private string _base = "Base: -";
+    private string _perfil = "Perfil: -";
     private string _mensaje = string.Empty;
 
     /// <summary>Con qué sección abre Configuraciones. Null es la primera, que es lo habitual.</summary>
@@ -57,7 +64,9 @@ public partial class Shell : IDisposable
     protected override void OnInitialized()
     {
         _temas.TemaCambiado += OnTemaCambiado;
-        _secretos.SecretsChanged += OnSecretosCambiaron;
+        _perfiles.Cambio += OnPerfilCambio;
+        Tarea.Cambio += OnTareaCambio;
+        Tarea.Terminada += OnTareaTerminada;
         Estado.Cambio += OnEstadoCambio;
         Actualizaciones.Cambio += OnActualizacionesCambio;
 
@@ -66,54 +75,54 @@ public partial class Shell : IDisposable
         AbrirHome();
     }
 
-    /// <summary>
-    /// Lee los secretos para mostrar contra qué servidor y base está apuntando el entorno. Va fuera
-    /// del hilo de la interfaz porque levanta un proceso de dotnet, que tarda lo suyo.
-    /// </summary>
+    /// <summary>Muestra el perfil activo y después busca actualizaciones sin bloquear el arranque.</summary>
     protected override async Task OnInitializedAsync()
     {
-        _mensaje = "Leyendo secretos...";
+        _perfiles.Observar();
+        ActualizarBarraDeEstado();
 
-        try
-        {
-            await Task.Run(() => _secretos.RefreshSecrets());
-            ActualizarBarraDeEstado();
-        }
-        catch (Exception ex)
-        {
-            _servidor = "Servidor: -";
-            _base = "Base: -";
-            _mensaje = $"No se pudieron leer los secretos: {ex.Message}";
-        }
-
-        // Después de los secretos y sin esperarla: si GitHub no contesta, la aplicación ya está
-        // andando y nadie se entera. El resultado lo muestra el inicio cuando llega.
+        // Si GitHub no contesta, la aplicación ya está andando y nadie se entera. El resultado lo muestra el inicio.
         await Actualizaciones.BuscarAsync();
     }
 
     private void ActualizarBarraDeEstado()
     {
-        var cadena = _secretos.GetConnectionString(Constantes.SecretKeys.Development);
-
-        if (cadena is null)
-        {
-            _servidor = "Servidor: -";
-            _base = "Base: -";
-            _mensaje = "Secreto Development no configurado.";
-            return;
-        }
-
-        var partes = ConnectionStringParser.Parse(cadena);
-        _servidor = $"Servidor: {partes.GetValueOrDefault("Server", "-")}";
-        _base = $"Base: {partes.GetValueOrDefault("Database", "-")}";
-        _mensaje = string.Empty;
+        var activo = _perfiles.Activo;
+        _servidor = $"Servidor: {activo?.Servidor ?? "-"}";
+        _base = $"Base: {activo?.Catalogo ?? "-"}";
+        // El perfil, el servidor y la base viven acá y en ninguna pantalla: el mensaje queda para avisos y para
+        // lo que le falta al perfil (sin perfiles, sin perfil activo, incompleto).
+        _perfil = $"Perfil: {activo?.Nombre ?? "-"}";
+        _mensaje = activo is { Estado: EstadoDelPerfil.Configurado } ? string.Empty : _perfiles.Resumen();
     }
 
+    private void OnTareaCambio(object? sender, EventArgs e) => _ = InvokeAsync(StateHasChanged);
+
     /// <summary>
-    /// El Secrets Manager puede cambiar a qué base apunta el entorno: cuando eso pasa, la barra
-    /// tiene que decir la nueva sin que el usuario cambie de pantalla.
+    /// Avisa que terminó una tarea de dev.ps1 (migración, crear, restaurar, preparar) desde cualquier pantalla: una
+    /// pastilla, la barra de estado y, si DevTools no es la ventana activa, una notificación de Windows. Las pantallas
+    /// que la lanzaron siguen con sus propios mensajes y la verificación; esto es para quien ya no las está mirando.
     /// </summary>
-    private void OnSecretosCambiaron(object? sender, EventArgs e) => InvokeAsync(() =>
+    private void OnTareaTerminada(object? sender, int codigo) => _ = InvokeAsync(() =>
+    {
+        if (Tarea.Estado is not { } tarea)
+        {
+            return;
+        }
+        var (texto, clase) = codigo == 0
+            ? ($"{tarea.Accion}: terminó bien.", "estado-exito")
+            : Tarea.Pausada ? ($"{tarea.Accion}: pausada antes de {Tarea.DominioQueFallo}.", "estado-advertencia")
+            : Tarea.Frenada ? ($"{tarea.Accion}: frenada.", "estado-advertencia")
+            : ($"{tarea.Accion}: falló{(Tarea.DominioQueFallo is { } dominio ? $" en {dominio}" : string.Empty)}. {Tarea.Error?.Resumen}".TrimEnd(), "estado-error");
+        var conPerfil = string.IsNullOrWhiteSpace(tarea.Perfil) ? texto : $"{texto} (perfil {tarea.Perfil})";
+        Avisos.Mostrar(conPerfil, clase);
+        Estado.Informar(conPerfil, clase);
+        Notificaciones.Mostrar($"DevTools · {tarea.Accion}", conPerfil, clase == "estado-error");
+        StateHasChanged();
+    });
+
+    /// <summary>El perfil puede cambiar desde Perfiles, la barra, el widget o una consola: la barra lo sigue sin recargar.</summary>
+    private void OnPerfilCambio(object? sender, EventArgs e) => InvokeAsync(() =>
     {
         ActualizarBarraDeEstado();
         StateHasChanged();
@@ -226,7 +235,9 @@ public partial class Shell : IDisposable
     public void Dispose()
     {
         _temas.TemaCambiado -= OnTemaCambiado;
-        _secretos.SecretsChanged -= OnSecretosCambiaron;
+        _perfiles.Cambio -= OnPerfilCambio;
+        Tarea.Cambio -= OnTareaCambio;
+        Tarea.Terminada -= OnTareaTerminada;
         Estado.Cambio -= OnEstadoCambio;
         Actualizaciones.Cambio -= OnActualizacionesCambio;
     }

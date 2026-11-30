@@ -78,9 +78,17 @@
     </div>
 
     <div class="barra-estado">
+        <span>@_perfil</span>
         <span>@_servidor</span>
         <span>@_base</span>
-        <span class="@(Estado.Mensaje is null ? "" : Estado.Clase)">@(Estado.Mensaje ?? _mensaje)</span>
+        @if (Tarea.Resumen is { } enCurso)
+        {
+            <span class="barra-mensaje estado-neutro" title="@enCurso"><span class="girando"></span> @enCurso</span>
+        }
+        else
+        {
+        <span class="barra-mensaje @(Estado.Mensaje is null ? "" : Estado.Clase)" title="@(Estado.Mensaje ?? _mensaje)">@(Estado.Mensaje ?? _mensaje)</span>
+        }
     </div>
 
     @* Van acá y no en una pantalla: lo que avisan puede haber terminado estando en otra. *@
