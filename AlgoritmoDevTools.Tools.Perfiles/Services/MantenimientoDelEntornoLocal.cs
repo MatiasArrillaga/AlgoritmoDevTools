@@ -1,10 +1,23 @@
-﻿using System.Security.AccessControl;
+﻿using System.ComponentModel;
+using System.Diagnostics;
+using System.Security.AccessControl;
 using System.Security.Principal;
 
 using AlgoritmoDevTools.Core.Infrastructure;
 using Microsoft.Win32;
 
 namespace AlgoritmoDevTools.Tools.Perfiles.Services;
+
+/// <summary>Cómo terminó un comando que pidió permisos de administrador.</summary>
+public enum ResultadoElevado
+{
+    Hecho,
+
+    /// <summary>El usuario dijo que no en el cartel de Windows. No es un error.</summary>
+    Cancelado,
+
+    Fallo
+}
 
 /// <summary>Estado de una carpeta de repositorio local de archivos de AlgoritmoCore.</summary>
 /// <param name="CuentasSqlConLectura">Cuentas de servicio de SQL Server locales que pueden leer la carpeta.</param>
@@ -73,7 +86,43 @@ public static class MantenimientoDelEntornoLocal
     }
 
     /// <summary>Comando para darle lectura a la cuenta del servicio, para correr en una consola de administrador.</summary>
-    public static string ComandoParaDarLectura(string ruta, string cuenta) => $"icacls \"{ruta}\" /grant \"{cuenta}:(OI)(CI)RX\"";
+    public static string ComandoParaDarLectura(string ruta, string cuenta) => $"icacls {ArgumentosParaDarLectura(ruta, cuenta)}";
+
+    /// <summary>
+    /// Corre <see cref="ComandoParaDarLectura"/> pidiendo permisos de administrador. Llama a icacls directo y no a
+    /// través de PowerShell: así las comillas de la ruta y de la cuenta (<c>NT SERVICE\MSSQLSERVER</c>) llegan tal cual.
+    /// </summary>
+    public static ResultadoElevado DarLectura(string ruta, string cuenta)
+    {
+        var inicio = new ProcessStartInfo
+        {
+            FileName = "icacls",
+            Arguments = ArgumentosParaDarLectura(ruta, cuenta),
+            // La elevación la pide el shell de Windows: necesita UseShellExecute, y por eso no hay salida que leer.
+            UseShellExecute = true,
+            Verb = "runas",
+            WindowStyle = ProcessWindowStyle.Hidden
+        };
+        try
+        {
+            using var proceso = Process.Start(inicio);
+            if (proceso is null) return ResultadoElevado.Fallo;
+            proceso.WaitForExit();
+            return proceso.ExitCode == 0 ? ResultadoElevado.Hecho : ResultadoElevado.Fallo;
+        }
+        catch (Win32Exception ex) when (ex.NativeErrorCode == 1223)
+        {
+            // 1223: el usuario canceló el cartel de Windows.
+            return ResultadoElevado.Cancelado;
+        }
+        catch (Exception)
+        {
+            return ResultadoElevado.Fallo;
+        }
+    }
+
+    // Sin la barra final: «"C:\x\"» haría que la comilla de cierre llegue escapada a icacls.
+    private static string ArgumentosParaDarLectura(string ruta, string cuenta) => $"\"{ruta.TrimEnd('\\')}\" /grant \"{cuenta}:(OI)(CI)RX\"";
 
     /// <summary>
     /// Cuentas virtuales de las instancias locales (<c>NT SERVICE\MSSQLSERVER</c>, <c>NT SERVICE\MSSQL$NOMBRE</c>).

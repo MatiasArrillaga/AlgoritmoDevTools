@@ -151,7 +151,15 @@
                     </p>
                     @foreach (var cuenta in carpeta.Existe ? carpeta.CuentasSqlSinLectura : [])
                     {
-                        <pre class="salida">@MantenimientoDelEntornoLocal.ComandoParaDarLectura(carpeta.Ruta, cuenta)</pre>
+                        var ruta = carpeta.Ruta;
+                        var cuentaSql = cuenta;
+                        @* >_ corre el comando con elevación (cartel de Windows) y vuelve a revisar la carpeta. *@
+                        <div class="fila" style="margin-top:0; align-items:center">
+                            <pre class="salida" style="flex:1; margin:0">@MantenimientoDelEntornoLocal.ComandoParaDarLectura(ruta, cuentaSql)</pre>
+                            <button type="button" class="btn btn-icono" disabled="@(_dandoLectura || _revisandoEntornoLocal)"
+                                    @onclick="() => DarLectura(ruta, cuentaSql)" aria-label="Ejecutar el comando"
+                                    title="Ejecutar este comando como administrador (pide permiso a Windows) y volver a revisar la carpeta.">@((MarkupString)IconosSvg.Comandos)</button>
+                        </div>
                     }
                 }
                 @if (_carpetasLocales.Any(c => !c.Existe))
@@ -162,7 +170,7 @@
                 }
                 @if (_carpetasLocales.Any(c => c.CuentasSqlSinLectura.Count > 0 && c.Existe))
                 {
-                    <p class="sub">El permiso se da desde una consola de administrador con el comando de arriba: hace falta para importar archivos ETL.</p>
+                    <p class="sub">Hace falta para importar archivos ETL. El botón de cada comando lo corre como administrador; también se puede pegar en una consola de administrador.</p>
                 }
             }
         }

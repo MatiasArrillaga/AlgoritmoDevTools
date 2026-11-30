@@ -123,7 +123,7 @@ Plantillas (una línea cada una; `<P>` = `./Microservicios/<Dom>/Algoritmo.<Dom>
 - **Checkout viejo**: si la carpeta de repositorios apunta a un AlgoritmoCore sin `Dev/Config/DevelopmentProfile.psm1`, todo lo de perfiles se deshabilita con el aviso "Checkout sin perfiles de desarrollo". No se cae al modelo de user-secrets.
 - **Worktrees**: cada checkout tiene su propio `Dev/Config`, o sea sus propios perfiles. DevTools mira el de `RutasDeTrabajo.AlgoritmoCore`.
 - **Tye corriendo**: `db 30/31/adopt` piden servicios detenidos y `dev.ps1 run` falla si ya hay un `tye`.
-- **Carpeta ETL**: con SQL Server como servicio local, su cuenta virtual (`NT SERVICE\MSSQLSERVER` o `NT SERVICE\MSSQL$<instancia>`) necesita lectura sobre `.local/FileRepositories/ETL/Data`. Configuraciones muestra el `icacls` para una consola de administrador. Con SQL en Docker no aplica.
+- **Carpeta ETL**: con SQL Server como servicio local, su cuenta virtual (`NT SERVICE\MSSQLSERVER` o `NT SERVICE\MSSQL$<instancia>`) necesita lectura sobre `.local/FileRepositories/ETL/Data`. Configuraciones muestra el `icacls` de cada cuenta con un botón `>_` que lo corre elevado (`MantenimientoDelEntornoLocal.DarLectura`: llama a `icacls` directo con `runas`, sin pasar por PowerShell, para que las comillas lleguen tal cual) y vuelve a revisar la carpeta; cancelar el cartel de Windows no es un error. El comando también se puede pegar a mano en una consola de administrador. Con SQL en Docker no aplica.
 
 ## 8. Verificado y pendiente
 
