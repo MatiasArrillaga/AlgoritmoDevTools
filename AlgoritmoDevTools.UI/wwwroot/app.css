@@ -869,6 +869,18 @@ input.campo[readonly] { color: var(--texto-2); }
 @media (max-width: 900px) { .lista-chk.columnas { columns: 2; } }
 @media (max-width: 560px) { .lista-chk.columnas { columns: 1; } }
 
+/*
+  Servicios del Selector de Tye: se ven todos de una, sin scroll interno, porque elegir qué levantar exige ver la
+  lista entera. En vez de tres columnas fijas, tantas columnas de 170px como entren en el ancho, y menos aire entre
+  renglones: así la lista queda baja aunque tye.yaml crezca.
+*/
+.lista-chk.columnas.sin-tope {
+  max-height: none;
+  overflow: visible;
+  columns: 170px auto;
+}
+.lista-chk.sin-tope .chk { margin: 3px 0; }
+
 select.campo { padding: 0 8px; }
 
 .fila { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 12px; }

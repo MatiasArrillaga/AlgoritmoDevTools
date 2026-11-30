@@ -39,6 +39,10 @@ Dos problemas, el mismo origen: el entorno se levanta a mano desde una consola d
 
 ## 3. Reglas en vigor
 
+### La lista se ve entera, sin scroll
+
+Elegir qué levantar exige ver todos los servicios a la vez, así que la lista no tiene tope de alto ni scroll interno (`.lista-chk.columnas.sin-tope` en `UI/wwwroot/app.css`). Para que no crezca hacia abajo usa tantas columnas de 170px como entren en el ancho, llenadas de arriba hacia abajo en el orden de `tye.yaml`. No volver a ponerle `max-height`: con un tope, los últimos servicios quedan fuera de la vista y se levanta sin saber que estaban destildados.
+
 ### Sólo se listan microservicios
 
 La lista sale de los ítems en la **columna 0** de `services:`. Las entradas de `env:` tienen la misma forma (`- name: X`) pero indentadas, y no son servicios.
