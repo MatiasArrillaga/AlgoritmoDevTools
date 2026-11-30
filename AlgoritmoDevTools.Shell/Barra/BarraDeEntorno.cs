@@ -225,7 +225,9 @@ public sealed class BarraDeEntorno : Form, IVentanaDeLaBarra
 
     private void Colapsar()
     {
-        _tamanoDesplegado = Size;
+        // Sin el panel de abajo (servicios, agregar, bases): la pestaña tiene el alto de la barra, no el del panel
+        // que estaba abierto, y al volver a desplegarse lo hace cerrado (BarraPagina.AlCambiarElAspecto lo cierra).
+        _tamanoDesplegado = new Size(Width, Height - ClientSize.Height + BarraPagina.AltoDeLaBarra);
         PegarLaPestaniaAlLateral();
         _colapsada = true;
         _temporal = false;

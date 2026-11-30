@@ -1,7 +1,6 @@
 ﻿using AlgoritmoDevTools.Core.Infrastructure;
 using AlgoritmoDevTools.Core.Theming;
-using AlgoritmoDevTools.Integrations.SoftCerealCore;
-using AlgoritmoDevTools.Tools.SecretsManager.Services;
+using AlgoritmoDevTools.Integrations.SoftCerealCore.Perfiles;
 using AlgoritmoDevTools.Tools.TyeServiceSelector.Services;
 using AlgoritmoDevTools.Tools.TyeServiceSelector.Services.Entorno;
 using AlgoritmoDevTools.UI.Servicios;
@@ -83,11 +82,8 @@ public partial class BarraPagina : IDisposable
     private EntornoCompleto _ultimo = EntornoCompleto.Vacio;
     private Desplegable _desplegado = Desplegable.Nada;
     private List<FilaDeServicio> _filas = [];
-    private List<string> _servidores = [];
-    private List<string> _basesDelServidor = [];
-    private string? _servidorElegido;
-    private string? _baseElegida;
-    private bool _cargandoBases;
+    private List<PerfilDeDesarrollo> _perfilesDisponibles = [];
+    private string? _perfilElegido;
     private string? _errorDeBases;
     private DateTime? _reiniciandoDesde;
 
@@ -137,15 +133,14 @@ public partial class BarraPagina : IDisposable
 
     private sealed record FilaDeServicio(string Nombre, string? Puerto, bool Arriba, string Accion, string Gerundio, bool EsAgregado, bool Arrancando);
 
-    /// <summary>Si lo elegido en los combos es distinto de lo que está configurado ahora.</summary>
+    /// <summary>
+    /// Hay algo que aplicar: otro perfil, o el mismo cuando el entorno corre con uno distinto y hay que reiniciarlo.
+    /// </summary>
     private bool HayQueCambiar =>
-        !string.IsNullOrWhiteSpace(_servidorElegido)
-        && !string.IsNullOrWhiteSpace(_baseElegida)
-        && !(string.Equals(_servidorElegido, _servidorEnUso, StringComparison.OrdinalIgnoreCase)
-             && string.Equals(_baseElegida, _baseEnUso, StringComparison.OrdinalIgnoreCase));
+        !string.IsNullOrWhiteSpace(_perfilElegido)
+        && (!string.Equals(_perfilElegido, _perfilEnUso, StringComparison.OrdinalIgnoreCase) || _desfasada);
 
-    private string _servidorEnUso = string.Empty;
-    private string _baseEnUso = string.Empty;
+    private string? _perfilEnUso;
 
     protected override async Task OnInitializedAsync()
     {
@@ -167,7 +162,13 @@ public partial class BarraPagina : IDisposable
 
     private void AlCambiarElTema(object? sender, EventArgs e) => _ = InvokeAsync(StateHasChanged);
 
-    private void AlCambiarElAspecto(object? sender, EventArgs e) => _ = InvokeAsync(StateHasChanged);
+    private void AlCambiarElAspecto(object? sender, EventArgs e) => _ = InvokeAsync(() =>
+    {
+        // Al colapsarse la ventana vuelve al alto de la barra: el panel abierto se cierra para que, al desplegarla,
+        // no se dibuje cortado. No se llama a AjustarAlto: con la barra colapsada la volvería a desplegar.
+        if (Ventana.EstaReplegada) _desplegado = Desplegable.Nada;
+        StateHasChanged();
+    });
 
     /// <summary>
     /// El Selector pidió frenar, al cancelar un levantado. Va por el mismo camino que el botón de
@@ -265,7 +266,7 @@ public partial class BarraPagina : IDisposable
             if (!quedaAlguno)
             {
                 var conexion = await Task.Run(ChequeoDePrerrequisitos.ConexionConfigurada, _corte.Token);
-                SelloDeConexion.Escribir(conexion.Servidor, conexion.Base);
+                SelloDeConexion.Escribir(conexion.Servidor, conexion.Base, conexion.Perfil);
                 _pidsConLaBaseAnterior = null;
             }
         }
@@ -282,9 +283,35 @@ public partial class BarraPagina : IDisposable
     private string ClaseDeLaLuz() =>
         _levantando || _frenando || _reiniciandoDesde is not null ? "levantando"
         : !_ultimo.Vivo ? "sin-entorno"
+        : ClaseDeCaidos() is { Length: > 0 } caidos ? caidos
         : _desfasada ? string.Empty
         : _ultimo.Listos == _ultimo.Servicios.Count ? "listo"
         : string.Empty;
+
+    /// <summary>
+    /// Color del ícono del entorno (pestaña y agarre), con la misma regla que el punto de estado: rojo si se cayeron
+    /// todos, naranja mientras no estén todos activos (arrancando, reiniciando o alguno caído o bajado) y el color de
+    /// siempre sólo con todos arriba. Sin entorno, o frenándolo, tampoco tiene color de alerta.
+    /// </summary>
+    private string ClaseDeLaSolapa() =>
+        _frenando || !_ultimo.Vivo ? string.Empty
+        : ClaseDeCaidos() == "todos-caidos" ? "todos-caidos"
+        : _ultimo.Servicios.Count > 0 && _ultimo.Listos == _ultimo.Servicios.Count ? string.Empty
+        : "alguno-caido";
+
+    /// <summary>
+    /// Caído es el que tye corre, no está listo y ya no tiene proceso: uno que arranca tiene PID y todavía no
+    /// llegó a «ready» (mismo criterio que <see cref="FilaDeServicio.Arrancando"/>). Los que el usuario está
+    /// bajando o subiendo desde la barra no cuentan.
+    /// </summary>
+    private string ClaseDeCaidos()
+    {
+        var corridos = _ultimo.Servicios.Where(s => s.LoCorreTye && !_esperando.ContainsKey(s.Nombre)).ToList();
+        var caidos = corridos.Count(s => s is { Arriba: false, Pid: null });
+        return caidos == 0 ? string.Empty
+            : corridos.All(s => !s.Arriba) ? "todos-caidos"
+            : "alguno-caido";
+    }
 
     private string Titulo() =>
         _frenando ? "Frenando..."
@@ -301,7 +328,8 @@ public partial class BarraPagina : IDisposable
         if (_levantando) return "Tye está arrancando en su consola";
         if (!_ultimo.Vivo) return "Levantalo desde DevTools";
 
-        var perfil = ConfiguracionDevTools.Compartida.UltimoPerfilDeTye;
+        // El perfil con el que arrancó la sesión de Tye, según su session.json.
+        var perfil = PerfilesService.Shared.Sesiones.Principal()?.Perfil;
         var contexto = string.IsNullOrWhiteSpace(perfil) ? string.Empty : $"perfil {perfil}";
 
         if (!_desfasada) return contexto;
@@ -395,103 +423,17 @@ public partial class BarraPagina : IDisposable
         }).ToList();
     }
 
-    /// <summary>
-    /// Arma el cambio de base: los servidores salen de las conexiones guardadas y arranca parado en
-    /// el que está en uso, con su base.
-    ///
-    /// <para>
-    /// No se consulta nada al abrir, que es lo que hacía inusable al diálogo del Secrets Manager:
-    /// aquél le pide las bases al servidor de la conexión que quede seleccionada, y si ésa es remota
-    /// la pantalla se cuelga hasta que corta el tiempo de espera. Acá la consulta va sólo cuando el
-    /// usuario elige un servidor, que es cuando dijo a cuál quiere ir.
-    /// </para>
-    /// </summary>
+    /// <summary>Arma el cambio de perfil: los perfiles configurados del checkout, parado en el activo.</summary>
     private void ArmarLasBases()
     {
-        var cadena = SecretService.Shared.GetConnectionString(Constantes.SecretKeys.Development);
-        var partes = string.IsNullOrWhiteSpace(cadena)
-            ? new Dictionary<string, string>()
-            : ConnectionStringParser.Parse(cadena);
-
-        _servidorEnUso = partes.GetValueOrDefault("Server", string.Empty);
-        _baseEnUso = partes.GetValueOrDefault("Database", string.Empty);
-
-        _servidores = new SavedConnectionsRepository(new ToolStorage("Shared"))
-            .GetAll()
-            .Select(c => c.Server)
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .OrderBy(s => s, StringComparer.OrdinalIgnoreCase)
-            .ToList();
-
-        _servidorElegido = _servidores.FirstOrDefault(s => string.Equals(s, _servidorEnUso, StringComparison.OrdinalIgnoreCase))
-            ?? _servidores.FirstOrDefault();
-
-        _baseElegida = _baseEnUso;
-        _basesDelServidor = string.IsNullOrWhiteSpace(_baseEnUso) ? [] : [_baseEnUso];
-        _errorDeBases = null;
-
-        if (_servidorElegido is not null) _ = CargarLasBases(_servidorElegido);
+        var perfiles = PerfilesService.Shared;
+        _perfilesDisponibles = perfiles.Perfiles().Where(p => p.Estado == EstadoDelPerfil.Configurado).ToList();
+        _perfilEnUso = perfiles.Activo?.Nombre;
+        _perfilElegido = _perfilEnUso ?? _perfilesDisponibles.FirstOrDefault()?.Nombre;
+        _errorDeBases = perfiles.Disponible ? null : perfiles.Resumen();
     }
 
-    private async Task CambiarDeServidor(ChangeEventArgs evento)
-    {
-        _servidorElegido = evento.Value?.ToString();
-        if (_servidorElegido is null) return;
-
-        await CargarLasBases(_servidorElegido);
-    }
-
-    private void CambiarDeBase(ChangeEventArgs evento) => _baseElegida = evento.Value?.ToString();
-
-    /// <summary>
-    /// Le pide las bases al servidor elegido. Es la única consulta que toca la red, y va con la
-    /// credencial de la conexión guardada de ese servidor.
-    /// </summary>
-    private async Task CargarLasBases(string servidor)
-    {
-        _cargandoBases = true;
-        _errorDeBases = null;
-        StateHasChanged();
-
-        try
-        {
-            var conexion = new SavedConnectionsRepository(new ToolStorage("Shared"))
-                .GetAll()
-                .FirstOrDefault(c => string.Equals(c.Server, servidor, StringComparison.OrdinalIgnoreCase));
-
-            if (conexion is null)
-            {
-                _errorDeBases = "No hay una conexión guardada para ese servidor.";
-                return;
-            }
-
-            var datos = new SQLService.ConnectionData(
-                conexion.Server, conexion.User, conexion.Password, conexion.UseIntegratedSecurity);
-
-            var resultado = await Task.Run(() => SQLService.TryGetDatabases(datos), _corte.Token);
-
-            if (!resultado.IsSuccess)
-            {
-                _errorDeBases = resultado.Error;
-                _basesDelServidor = [];
-                return;
-            }
-
-            _basesDelServidor = resultado.Databases.ToList();
-            _baseElegida = _basesDelServidor.FirstOrDefault(b => string.Equals(b, _baseEnUso, StringComparison.OrdinalIgnoreCase))
-                ?? _basesDelServidor.FirstOrDefault(b => string.Equals(b, conexion.BaseEfectiva, StringComparison.OrdinalIgnoreCase))
-                ?? _basesDelServidor.FirstOrDefault();
-        }
-        catch (Exception ex)
-        {
-            _errorDeBases = ex.Message;
-        }
-        finally
-        {
-            _cargandoBases = false;
-            StateHasChanged();
-        }
-    }
+    private void CambiarDePerfil(ChangeEventArgs evento) => _perfilElegido = evento.Value?.ToString();
 
     private string ClaseDeLaFila(FilaDeServicio fila) =>
         _enCurso == fila.Nombre || EstaVolviendo(fila) ? "enproceso"
@@ -552,40 +494,72 @@ public partial class BarraPagina : IDisposable
     }
 
     /// <summary>
-    /// Aplica el servidor y la base elegidos. No reinicia nada: los servicios que ya están arriba
-    /// siguen con la anterior, y para eso el botón de reiniciar queda resaltado. Reiniciar solo
-    /// bajaría los diecisiete sin preguntar, justo cuando quizá estabas probando algo.
+    /// Selecciona el perfil elegido con <c>dev.ps1 use</c> y, si hay entorno, lo frena y lo vuelve a levantar:
+    /// los secretos de cada servicio se preparan al arrancar, así que reiniciar servicios no alcanza.
     /// </summary>
     private async Task AplicarLaConexion()
     {
-        if (_servidorElegido is null || _baseElegida is null) return;
+        if (_perfilElegido is null)
+        {
+            return;
+        }
 
-        _enCurso = _baseElegida;
+        _enCurso = _perfilElegido;
+        _errorDeBases = null;
         StateHasChanged();
-
         try
         {
-            var repositorio = new SavedConnectionsRepository(new ToolStorage("Shared"));
-            var conexion = repositorio.GetAll()
-                .FirstOrDefault(c => string.Equals(c.Server, _servidorElegido, StringComparison.OrdinalIgnoreCase));
-
-            if (conexion is null) return;
-
-            await Task.Run(() => AplicadorDeSecretos.Aplicar(conexion, _baseElegida, repositorio), _corte.Token);
+            if (!string.Equals(_perfilElegido, _perfilEnUso, StringComparison.OrdinalIgnoreCase))
+            {
+                var resultado = await PerfilesService.Shared.Acciones.UsarAsync(_perfilElegido, null, _corte.Token);
+                if (resultado.ExitCode != 0)
+                {
+                    var texto = string.IsNullOrWhiteSpace(resultado.StdErr) ? resultado.StdOut : resultado.StdErr;
+                    _errorDeBases = texto.Split('\n', StringSplitOptions.RemoveEmptyEntries).LastOrDefault()?.Trim()
+                        ?? $"dev.ps1 use terminó con código {resultado.ExitCode}.";
+                    return;
+                }
+            }
+            if (_ultimo.Vivo || LanzadorDeTye.HayTyeCorriendo())
+            {
+                await FrenarYVolverALevantar();
+            }
         }
         finally
         {
             _enCurso = null;
         }
 
-        // Lo que está corriendo ahora quedó con la conexión vieja: cada uno la leyó al arrancar y
-        // no la vuelve a mirar. Se anotan sus PID para saber cuándo no queda ninguno.
-        _pidsConLaBaseAnterior = _ultimo.Servicios
-            .Where(servicio => servicio.Pid is not null)
-            .ToDictionary(servicio => servicio.Nombre, servicio => servicio.Pid!.Value, StringComparer.OrdinalIgnoreCase);
-
-        Desplegar(Desplegable.Nada);
+        if (_errorDeBases is null)
+        {
+            Desplegar(Desplegable.Nada);
+        }
         await Refrescar();
+    }
+
+    // Misma secuencia que frenar a mano, sin cerrar la barra, y arranque sin compilar: el código no cambió.
+    private async Task FrenarYVolverALevantar()
+    {
+        await _entorno.FrenarAsync(_corte.Token);
+        var limite = DateTime.UtcNow.AddMinutes(3);
+        while (DateTime.UtcNow < limite && (await _entorno.ObtenerEstadoAsync(_corte.Token)).Vivo)
+        {
+            await Task.Delay(TimeSpan.FromSeconds(1), _corte.Token);
+        }
+        await Task.Run(LanzadorDeTye.CerrarLasConsolas, _corte.Token);
+        await new LimpiadorDelEntorno(_entorno).LimpiarAsync(_corte.Token);
+
+        var conexion = ChequeoDePrerrequisitos.ConexionConfigurada();
+        SelloDeConexion.Escribir(conexion.Servidor, conexion.Base, conexion.Perfil);
+        _pidsConLaBaseAnterior = null;
+        if (new LanzadorDeTye().Levantar(sinCompilar: true) is null)
+        {
+            _errorDeBases = "No se pudo abrir dev.ps1 run para volver a levantar el entorno.";
+        }
+        else
+        {
+            _levantando = true;
+        }
     }
 
     /// <summary>

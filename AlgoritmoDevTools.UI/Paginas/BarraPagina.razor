@@ -14,10 +14,10 @@
 
 <div class="shell @(Ventana.EstaReplegada ? "en-solapa" : null) @(Ventana.ApoyadaALaDerecha ? "apoyo-derecha" : null)" data-tema="@_temas.Actual.Id" style="min-height:0">
     @* Colapsada, la ventana es del tamaño de la pestaña: se ve sólo el icono, y el clic la despliega. *@
-    <div class="barra-solapa" title="Clic para desplegar la barra, o arrastrala para moverla">@IconoDeLaSolapa()</div>
+    <div class="barra-solapa @ClaseDeLaSolapa()" title="Clic para desplegar la barra, o arrastrala para moverla">@IconoDeLaSolapa()</div>
 
     <div class="barra">
-        <div class="barra-agarre" title="Arrastrá desde acá para mover la barra">@((MarkupString)Agarre)</div>
+        <div class="barra-agarre @ClaseDeLaSolapa()" title="Arrastrá desde acá para mover la barra">@((MarkupString)Agarre)</div>
 
         <span class="barra-luz @ClaseDeLaLuz()"></span>
 
@@ -43,7 +43,7 @@
         <div class="barra-sep"></div>
 
         <button class="barra-base @(_desfasada ? "desfasada" : null)" disabled="@_levantando"
-                title="Cambiar la base de datos" @onclick="VerLasBases">
+                title="Cambiar el perfil de desarrollo" @onclick="VerLasBases">
             <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
                  stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <ellipse cx="12" cy="6" rx="8" ry="3" />
@@ -66,42 +66,26 @@
         <div class="barra-panel">
             @if (_desplegado == Desplegable.Bases)
             {
-                @if (_servidores.Count == 0)
+                @if (_perfilesDisponibles.Count == 0)
                 {
-                    <p class="barra-vacio">No hay conexiones guardadas. Cargalas desde el Secrets Manager.</p>
+                    <p class="barra-vacio">@(_errorDeBases ?? "No hay perfiles configurados. Crealos en Perfiles de desarrollo.")</p>
                 }
                 else
                 {
                     <div class="barra-conexion">
                         <label>
-                            Servidor
-                            <select value="@_servidorElegido" @onchange="CambiarDeServidor" disabled="@(_enCurso is not null)">
-                                @foreach (var servidor in _servidores)
+                            Perfil
+                            <select value="@_perfilElegido" @onchange="CambiarDePerfil" disabled="@(_enCurso is not null)">
+                                @foreach (var perfil in _perfilesDisponibles)
                                 {
-                                    <option value="@servidor">@servidor</option>
+                                    <option value="@perfil.Nombre">@perfil.Nombre · @perfil.Catalogo · @perfil.Servidor</option>
                                 }
                             </select>
                         </label>
 
-                        <label>
-                            Base de datos
-                            <select value="@_baseElegida" @onchange="CambiarDeBase" disabled="@(_cargandoBases || _enCurso is not null)">
-                                @if (_cargandoBases)
-                                {
-                                    <option>buscando...</option>
-                                }
-                                else
-                                {
-                                    @foreach (var baseDeDatos in _basesDelServidor)
-                                    {
-                                        <option value="@baseDeDatos">@baseDeDatos</option>
-                                    }
-                                }
-                            </select>
-                        </label>
-
-                        <button disabled="@(_cargandoBases || _enCurso is not null || !HayQueCambiar)" @onclick="AplicarLaConexion">
-                            @(_enCurso is not null ? "aplicando..." : "Conectar")
+                        <button disabled="@(_enCurso is not null || !HayQueCambiar)" @onclick="AplicarLaConexion"
+                                title="dev.ps1 use y, si el entorno está corriendo, frenarlo y volver a levantarlo.">
+                            @(_enCurso is not null ? "cambiando..." : _ultimo.Vivo ? "Cambiar y reiniciar" : "Usar")
                         </button>
 
                         @if (_errorDeBases is not null)
