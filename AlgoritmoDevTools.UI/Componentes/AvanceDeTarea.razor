@@ -14,7 +14,13 @@
             <span class="girando"></span> @tarea.Accion@(": ")@(Tarea.Progreso?.Texto ?? "iniciando")
             @if (Tarea.PausaPedida)
             {
-                @(" · se pausa al terminar este dominio")
+                @(" · se detiene al terminar este dominio")
+            }
+            @* Corte limpio: espera a que termine el dominio en curso y corta al arrancar el siguiente (Tarea.PedirPausa). *@
+            @if (Tarea.Estado?.Accion == TareaDePerfiles.AccionActualizar)
+            {
+                <button type="button" class="btn btn-secundario" style="margin-left:8px" disabled="@(!Tarea.PuedePausar)" @onclick="Tarea.PedirPausa"
+                        title="@TituloDeDetener">@((MarkupString)IconosSvg.Frenar) @(Tarea.PausaPedida ? "Deteniendo..." : "Detener")</button>
             }
         }
         else if (Tarea.Codigo == 0)
@@ -23,7 +29,7 @@
         }
         else if (Tarea.Pausada)
         {
-            @($"{tarea.Accion}: pausada antes de {Tarea.Progreso?.Dominio} ({Tarea.DominioQueFallo}). Reanudala con ▶.")
+            @($"{tarea.Accion}: detenida antes de {Tarea.Progreso?.Dominio} ({Tarea.DominioQueFallo}). Seguila con Desde.")
         }
         else if (Tarea.Frenada)
         {

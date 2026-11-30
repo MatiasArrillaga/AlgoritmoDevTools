@@ -1,4 +1,5 @@
 ﻿using AlgoritmoDevTools.Integrations.SoftCerealCore.Perfiles;
+using AlgoritmoDevTools.Integrations.SoftCerealCore.Perfiles;
 using AlgoritmoDevTools.UI.Servicios;
 using Microsoft.AspNetCore.Components;
 using Microsoft.JSInterop;
@@ -9,6 +10,15 @@ namespace AlgoritmoDevTools.UI.Componentes;
 /// <remarks>Referencia: AlgoritmoDevTools.Tools.Perfiles/README.referencia-tecnica-funcional-perfiles-de-desarrollo.md.</remarks>
 public partial class AvanceDeTarea : IDisposable
 {
+    /// <summary>Qué hace Detener, o por qué no se puede.</summary>
+    private string TituloDeDetener => Tarea.PausaPedida
+        ? "Ya se pidió: el 31 termina el dominio en curso y se corta al arrancar el siguiente."
+        : Tarea.PuedePausar
+            ? "Detener sin dejar un dominio a medias: termina el dominio en curso y corta al arrancar el siguiente. Después se sigue con Desde."
+            : Tarea.Progreso?.Fase == LectorDeProgreso.FaseFinal || Tarea.EnElUltimoDominio
+                ? "Es el último dominio de la corrida (o ya está en los objetos finales): no hay un dominio siguiente donde cortar, dejalo terminar."
+                : "Para cortar entre dominios hace falta un dev.ps1 que acepte -FromDomain, para poder seguir después.";
+
     [Inject]
     private TareaDePerfiles Tarea { get; set; } = default!;
 

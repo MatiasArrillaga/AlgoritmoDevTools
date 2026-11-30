@@ -251,7 +251,7 @@ public partial class CommandsMakerPagina : IDisposable
         _perfiles.NotificarCambio();
         if (codigo != 0)
         {
-            Informar(Tarea.Pausada ? $"Migración pausada antes de {Tarea.DominioQueFallo}: reanudala con el botón de play."
+            Informar(Tarea.Pausada ? $"Migración detenida antes de {Tarea.DominioQueFallo}: seguila con Desde."
                 : Tarea.Frenada ? "Migración frenada: reanudala desde el dominio donde se cortó."
                 : $"Falló la migración: {Tarea.Error?.Resumen ?? "revisá la salida"}",
                 Tarea.Detenida ? "estado-advertencia" : "estado-error");

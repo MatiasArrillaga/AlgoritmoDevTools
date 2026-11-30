@@ -70,9 +70,15 @@ public sealed class TareaDePerfiles : IDisposable
 
     private int _pasoAlPedirPausa;
 
-    /// <summary>Pausar sólo tiene sentido en un 31 que se puede retomar y que todavía no llegó a los objetos finales.</summary>
+    /// <summary>
+    /// Detener entre dominios sólo tiene sentido en un 31 que se puede retomar, que todavía no llegó a los objetos
+    /// finales y al que le queda un dominio después del actual (en el último, o con -Domain, no hay dónde cortar).
+    /// </summary>
     public bool PuedePausar => Corriendo && !PausaPedida && Estado?.Accion == AccionActualizar
-        && Progreso?.Fase != LectorDeProgreso.FaseFinal && AccionesDePerfil.SoportaRetomar();
+        && Progreso?.Fase != LectorDeProgreso.FaseFinal && !EnElUltimoDominio && AccionesDePerfil.SoportaRetomar();
+
+    /// <summary>El dominio en curso es el último de la corrida: no queda un "siguiente" donde cortar.</summary>
+    public bool EnElUltimoDominio => Progreso is { Dominio: not null, Total: { } total } p && p.Paso >= total;
 
     public bool PuedeFrenar => Corriendo;
 
