@@ -1,5 +1,5 @@
 ﻿using AlgoritmoDevTools.Core.Infrastructure;
-using AlgoritmoDevTools.Integrations.SoftCerealCore;
+using AlgoritmoDevTools.Integrations.SoftCerealCore.Perfiles;
 
 namespace AlgoritmoDevTools.Tools.TyeServiceSelector.Services.Entorno;
 
@@ -7,7 +7,20 @@ namespace AlgoritmoDevTools.Tools.TyeServiceSelector.Services.Entorno;
 /// <param name="Que">Qué falta, en una línea.</param>
 /// <param name="Remedio">Qué hacer. Vacío si no hay una receta conocida.</param>
 /// <param name="NecesitaElevacion">Si el remedio sólo corre en una consola de administrador.</param>
-public sealed record FaltanteDelEntorno(string Que, string Remedio, bool NecesitaElevacion = false);
+/// <param name="Comando">
+/// El remedio como ejecutable y argumentos, cuando se puede correr desde la pantalla (botón Ejecutar ▶). Null si el
+/// remedio es un paso a mano (abrir Docker Desktop) o necesita elevación (eso lo hace Destrabar).
+/// </param>
+/// <param name="Bloquea">
+/// Con este faltante dev.ps1 run falla siempre (sin Python 3.9+ o sin PyYAML), así que Levantar se deshabilita. Los
+/// demás sólo avisan: Docker puede terminar de arrancar mientras Tye compila, y un aviso que frena cada arranque se
+/// descartó por pedido.
+/// </param>
+public sealed record FaltanteDelEntorno(string Que, string Remedio, bool NecesitaElevacion = false, ComandoDeRemedio? Comando = null,
+    bool Bloquea = false);
+
+/// <summary>Un remedio que se puede ejecutar tal cual: ejecutable y argumentos, sin shell de por medio.</summary>
+public sealed record ComandoDeRemedio(string Ejecutable, IReadOnlyList<string> Argumentos);
 
 /// <summary>Lo que se encontró antes de levantar.</summary>
 /// <param name="HayEntornoCorriendo">
@@ -20,6 +33,9 @@ public sealed record ResultadoDePrerrequisitos(
     bool HayEntornoCorriendo = false)
 {
     public bool Listo => Faltantes.Count == 0;
+
+    /// <summary>El primer faltante que impide levantar; null si se puede (aunque haya avisos).</summary>
+    public FaltanteDelEntorno? Bloqueante => Faltantes.FirstOrDefault(f => f.Bloquea);
 }
 
 /// <summary>
@@ -54,6 +70,13 @@ public sealed class ChequeoDePrerrequisitos
         // un entorno ya levantado se controla igual aunque Docker haya dejado de contestar.
         var hayEntornoCorriendo = LanzadorDeTye.HayTyeCorriendo();
 
+        // Va antes del corte por Docker: es independiente, y conviene enterarse de los dos faltantes juntos. Con un
+        // entorno corriendo no se mira: para controlarlo no hace falta Python, y la revisión se repite cada 5 s.
+        if (!hayEntornoCorriendo && FaltaPython() is { } python)
+        {
+            faltantes.Add(python);
+        }
+
         var contenedores = ContenedoresVivos();
         if (contenedores is null)
         {
@@ -81,17 +104,42 @@ public sealed class ChequeoDePrerrequisitos
     /// La conexión con la que van a arrancar los servicios. Es lo que se muestra en el pre-vuelo,
     /// porque levantar contra la base equivocada se nota tarde y cuesta el ciclo entero.
     /// </summary>
-    public static (string? Servidor, string? Base, string? Error) ConexionConfigurada()
+    /// <remarks>Sale del perfil activo de AlgoritmoCore; el error dice qué falta para poder arrancar.</remarks>
+    public static (string? Servidor, string? Base, string? Error, string? Perfil) ConexionConfigurada()
     {
-        var cadena = SecretService.Shared.GetConnectionString(Constantes.SecretKeys.Development);
-        if (string.IsNullOrWhiteSpace(cadena))
-            return (null, null, "El secreto Development no está configurado.");
+        var perfiles = PerfilesService.Shared;
+        var activo = perfiles.Activo;
+        if (activo is not { Estado: EstadoDelPerfil.Configurado })
+        {
+            return (null, null, perfiles.Resumen(), activo?.Nombre);
+        }
+        return activo.Aprovisionado
+            ? (activo.Servidor, activo.Catalogo, null, activo.Nombre)
+            : (activo.Servidor, activo.Catalogo,
+               $"El perfil {activo.Nombre} no tiene identidades por dominio: ejecutá Adoptar o Crear base en Perfiles.", activo.Nombre);
+    }
 
-        var partes = ConnectionStringParser.Parse(cadena);
-        partes.TryGetValue("Server", out var servidor);
-        partes.TryGetValue("Database", out var baseDeDatos);
+    // --- Python con PyYAML ---------------------------------------------------
 
-        return (servidor, baseDeDatos, null);
+    /// <summary>
+    /// dev.ps1 run prepara Tye con scripts de Python que importan PyYAML. Sin él, la consola de Tye termina en un
+    /// <c>ModuleNotFoundError: No module named 'yaml'</c>. Se busca el mismo Python que usaría dev.ps1
+    /// (<see cref="PythonDeDesarrollo"/>) y el remedio es el comando exacto para ese ejecutable.
+    /// </summary>
+    private static FaltanteDelEntorno? FaltaPython()
+    {
+        var python = PythonDeDesarrollo.Buscar();
+        if (python is null)
+        {
+            return new FaltanteDelEntorno(
+                "No hay Python 3.9 o posterior para dev.ps1.",
+                "Instalá Python 3 con PyYAML, o configurá SOFTCEREALCORE_PYTHON con la ruta de uno.",
+                Bloquea: true);
+        }
+        return PythonDeDesarrollo.TienePyYaml(python)
+            ? null
+            : new FaltanteDelEntorno($"Falta PyYAML en {python}.", $"\"{python}\" -m pip install pyyaml",
+                Comando: new ComandoDeRemedio(python, ["-m", "pip", "install", "pyyaml"]), Bloquea: true);
     }
 
     // --- Diagnóstico de un contenedor que no levanta -------------------------
@@ -109,7 +157,8 @@ public sealed class ChequeoDePrerrequisitos
         {
             return new FaltanteDelEntorno(
                 $"{contenedor} está abajo.",
-                $"Levantalo con: docker start {contenedor}");
+                $"Levantalo con: docker start {contenedor}",
+                Comando: new ComandoDeRemedio("docker", ["start", contenedor]));
         }
 
         var (puerto, rango) = choques[0];

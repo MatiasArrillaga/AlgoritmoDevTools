@@ -1,5 +1,6 @@
 ﻿using AlgoritmoDevTools.Core.Infrastructure;
 using AlgoritmoDevTools.Core.Theming;
+using AlgoritmoDevTools.Integrations.SoftCerealCore.Perfiles;
 using AlgoritmoDevTools.Tools.TyeServiceSelector.Services;
 using AlgoritmoDevTools.Tools.TyeServiceSelector.Services.Entorno;
 using AlgoritmoDevTools.UI;
@@ -13,9 +14,6 @@ namespace AlgoritmoDevTools.UI.Paginas;
 public partial class TyeServiceSelectorPagina : IDisposable
 {
     [Inject]
-    private ProfileRepository Perfiles { get; set; } = default!;
-
-    [Inject]
     private BarraDeEstado Barra { get; set; } = default!;
 
     [Inject]
@@ -24,7 +22,6 @@ public partial class TyeServiceSelectorPagina : IDisposable
     [Inject]
     private ArranqueDeLaBarra BarraDelEntorno { get; set; } = default!;
 
-    private const string SinPerfil = "(sin perfil)";
 
     /// <summary>
     /// Servicios que siempre quedan tildados, con el motivo que se muestra al pasar el mouse. La
@@ -52,9 +49,12 @@ public partial class TyeServiceSelectorPagina : IDisposable
     }
 
     private List<ServicioElegible> _servicios = new();
-    private IReadOnlyList<string> _nombresDePerfil = Array.Empty<string>();
-    private string _perfilElegido = SinPerfil;
-    private string _nombreNuevoPerfil = string.Empty;
+    private IReadOnlyList<(string Nombre, string Servicios)> _escenarios = [];
+    /// <summary>
+    /// El escenario del combo. Arranca en el último elegido (se recuerda entre sesiones) sólo como propuesta: no se
+    /// aplica solo, porque lo tildado al abrir es la selección guardada en el perfil.
+    /// </summary>
+    private string _escenarioElegido = ConfiguracionDevTools.Compartida.UltimoEscenario ?? string.Empty;
     private bool _ocupado;
     private RevisionDelEntorno? _revision;
     private CancellationTokenSource? _vigia;
@@ -74,38 +74,14 @@ public partial class TyeServiceSelectorPagina : IDisposable
     /// mutex de instancia única, el mismo que impide que se abra una segunda.
     /// </summary>
     private bool _barraAbierta;
-    private bool _guardandoPerfil;
-    private bool _eliminandoPerfil;
 
     protected override void OnInitialized()
     {
         Releer();
-        RecargarPerfiles();
-
-        // Se vuelve al perfil con el que se generó el archivo vigente, sin reaplicarlo: los
-        // servicios tildados ya salen de ese archivo, y pisarlos acá borraría cualquier ajuste
-        // hecho a mano después.
-        var ultimo = ConfiguracionDevTools.Compartida.UltimoPerfilDeTye;
-        if (!string.IsNullOrWhiteSpace(ultimo) && _nombresDePerfil.Contains(ultimo))
-        {
-            _perfilElegido = ultimo;
-        }
+        _escenarios = [.. LectorDeServiciosDev.Escenarios(ServiciosEnv), .. LectorDeServiciosDev.Grupos(ServiciosEnv)];
     }
 
     protected override async Task OnInitializedAsync() => await Revisar();
-
-    /// <summary>
-    /// Deja registrado con qué perfil quedó generado el archivo, para que el inicio lo muestre y
-    /// para volver a él la próxima vez que se abra esta pantalla.
-    /// </summary>
-    private static void RecordarPerfil(string? nombre)
-    {
-        var configuracion = ConfiguracionDevTools.Compartida;
-        if (configuracion.UltimoPerfilDeTye == nombre) return;
-
-        configuracion.UltimoPerfilDeTye = nombre;
-        configuracion.Guardar();
-    }
 
     private void Releer()
     {
@@ -116,8 +92,11 @@ public partial class TyeServiceSelectorPagina : IDisposable
             return;
         }
 
+        // Lo tildado sale de la selección guardada en el perfil activo, la misma que usa dev.ps1 run.
+        var guardada = SeleccionDelPerfil();
         _servicios = TyeServiceToggler.ReadServices()
-            .Select(s => new ServicioElegible { Nombre = s.Name, Activo = s.Enabled || EsObligatorio(s.Name) })
+            .Where(s => EsSeleccionable(s.Name))
+            .Select(s => new ServicioElegible { Nombre = s.Name, Activo = guardada is null || guardada.Contains(s.Name) || EsObligatorio(s.Name) })
             .ToList();
 
         if (_servicios.Count == 0)
@@ -127,13 +106,58 @@ public partial class TyeServiceSelectorPagina : IDisposable
         }
 
         var activos = _servicios.Count(s => s.Activo);
-        var hayGenerado = File.Exists(TyeServiceToggler.GeneratedYamlPath);
-
         Informar(
-            hayGenerado
-                ? $"{_servicios.Count} servicios — {activos} activos (según {TyeServiceToggler.GeneratedFileName})."
-                : $"{_servicios.Count} servicios — todos activos (todavía no generaste {TyeServiceToggler.GeneratedFileName}).",
+            guardada is null
+                ? $"{_servicios.Count} servicios — todos activos (el perfil no tiene una selección guardada)."
+                : $"{_servicios.Count} servicios — {activos} activos (según el perfil {PerfilesService.Shared.Activo?.Nombre}).",
             "estado-neutro");
+    }
+
+    /// <summary>Servicios que guardó el perfil activo, o null cuando levanta todos.</summary>
+    private static IReadOnlySet<string>? SeleccionDelPerfil()
+    {
+        var perfiles = PerfilesService.Shared;
+        var activo = perfiles.Activo;
+        var catalogo = perfiles.Catalogo();
+        if (activo is null || catalogo is null)
+        {
+            return null;
+        }
+        var ids = LectorDeServiciosDev.Expandir(
+            Path.Combine(RutasDeTrabajo.AlgoritmoCore, "Dev", "services.env"),
+            perfiles.Lector.ServiciosTye(activo.Nombre),
+            catalogo.Servicios());
+
+        // tye.yaml nombra los servicios por app-id (cuentacorriente) y la selección los expande a id (cuenta-corriente).
+        return ids?.SelectMany(id => catalogo.Servicios().Where(s => s.Id == id).SelectMany(s => new[] { s.Id, s.AppId }))
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// La UI y su sidecar no se eligen: el preparador los conserva siempre como soporte externo y dev.ps1
+    /// rechaza su nombre en la selección. Los sidecars tampoco: acompañan a su servicio.
+    /// </summary>
+    private static bool EsSeleccionable(string nombre) =>
+        !nombre.EndsWith(TyeServiceToggler.DaprSuffix, StringComparison.OrdinalIgnoreCase)
+        && PerfilesService.Shared.Catalogo()?.Servicios()
+            .Any(s => s.PorDefecto && s.Tipo != "frontend"
+                      && (s.Id.Equals(nombre, StringComparison.OrdinalIgnoreCase) || s.AppId.Equals(nombre, StringComparison.OrdinalIgnoreCase))) != false;
+
+    /// <summary>Lo que se le pasa a <c>dev.ps1 tye services</c>: <c>all</c> si están todos tildados.</summary>
+    private IReadOnlyList<string> Destinos() =>
+        _servicios.All(s => s.Activo) ? ["all"] : _servicios.Where(s => s.Activo).Select(s => s.Nombre).ToList();
+
+    /// <summary>Guarda la selección en el perfil activo con dev.ps1, que la valida. Devuelve el error, o null.</summary>
+    private static async Task<string?> GuardarEnElPerfil(IReadOnlyList<string> destinos)
+    {
+        var resultado = await PerfilesService.Shared.Acciones.GuardarServiciosTyeAsync(destinos, null);
+        if (resultado.ExitCode == 0)
+        {
+            return null;
+        }
+        var texto = string.IsNullOrWhiteSpace(resultado.StdErr) ? resultado.StdOut : resultado.StdErr;
+        return texto.Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(l => l.Trim()).LastOrDefault(l => l.Length > 0)
+            ?? $"dev.ps1 terminó con código {resultado.ExitCode}.";
     }
 
     private static bool EsObligatorio(string nombre) => ServiciosObligatorios.ContainsKey(nombre);
@@ -170,107 +194,38 @@ public partial class TyeServiceSelectorPagina : IDisposable
         }
     }
 
-    // --- Perfiles -----------------------------------------------------------
+    // --- Escenarios ------------------------------------------------------
 
-    private void RecargarPerfiles() => _nombresDePerfil = Perfiles.GetProfileNames();
-
-    private string? PerfilActual() => _perfilElegido == SinPerfil ? null : _perfilElegido;
-
-    private void CambiarPerfil(ChangeEventArgs e)
+    /// <summary>
+    /// Tilda los servicios de un escenario o grupo de <c>Dev/services.env</c>, expandido con las mismas reglas que
+    /// dev.ps1. No guarda nada: para que dev.ps1 run lo use hay que guardarlo en el perfil.
+    /// </summary>
+    private void AplicarEscenario(ChangeEventArgs e)
     {
-        _perfilElegido = e.Value?.ToString() ?? SinPerfil;
-
-        var nombre = PerfilActual();
-        if (nombre is null) return;
-
-        var delPerfil = Perfiles.GetProfileServices(nombre);
-        if (delPerfil is null)
+        _escenarioElegido = e.Value?.ToString() ?? string.Empty;
+        var configuracion = ConfiguracionDevTools.Compartida;
+        configuracion.UltimoEscenario = string.IsNullOrEmpty(_escenarioElegido) ? null : _escenarioElegido;
+        configuracion.Guardar();
+        var catalogo = PerfilesService.Shared.Catalogo();
+        if (string.IsNullOrEmpty(_escenarioElegido) || catalogo is null)
         {
-            Informar($"El perfil '{nombre}' ya no existe.", "estado-advertencia");
-            RecargarPerfiles();
-            _perfilElegido = SinPerfil;
             return;
         }
-
+        var ids = LectorDeServiciosDev.Expandir(ServiciosEnv, _escenarioElegido, catalogo.Servicios());
+        var nombres = ids is null
+            ? null
+            : catalogo.Servicios().Where(s => ids.Contains(s.Id)).SelectMany(s => new[] { s.Id, s.AppId })
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
         foreach (var servicio in _servicios)
         {
-            servicio.Activo = delPerfil.Contains(servicio.Nombre)
-                || EsObligatorio(servicio.Nombre)
-                || EsSugerido(servicio.Nombre);
+            servicio.Activo = nombres is null || nombres.Contains(servicio.Nombre) || EsObligatorio(servicio.Nombre) || EsSugerido(servicio.Nombre);
         }
-
-        // Un perfil guardado sin el sugerido igual lo recibe. Se avisa para que la diferencia
-        // entre lo guardado y lo tildado no se lea como un perfil mal guardado.
-        var porSugerencia = _servicios.Any(s => EsSugerido(s.Nombre)) && !delPerfil.Contains(ServicioSugerido);
-        var activos = _servicios.Count(s => s.Activo);
         Informar(
-            $"Perfil '{nombre}' aplicado — {activos} servicio(s) tildado(s)."
-            + (porSugerencia ? $" '{ServicioSugerido}' quedó tildado por sugerencia." : string.Empty)
-            + " Tocá 'Generar y guardar' para escribir el archivo.",
+            $"Escenario '{_escenarioElegido}' aplicado — {_servicios.Count(s => s.Activo)} servicio(s) tildado(s). Tocá 'Guardar selección' para que dev.ps1 run lo use.",
             "estado-neutro");
     }
 
-    /// <summary>
-    /// Los bloques se abren y se cierran con el mismo botón, y abrir uno cierra el otro: dos
-    /// bloques desplegados a la vez compiten por la atención sin que haga falta.
-    /// </summary>
-    private void AlternarGuardarPerfil()
-    {
-        _guardandoPerfil = !_guardandoPerfil;
-        _eliminandoPerfil = false;
-        if (_guardandoPerfil) _nombreNuevoPerfil = PerfilActual() ?? string.Empty;
-    }
-
-    private void AlternarEliminarPerfil()
-    {
-        _eliminandoPerfil = !_eliminandoPerfil;
-        _guardandoPerfil = false;
-    }
-
-    private void TeclaEnNombreDePerfil(KeyboardEventArgs e)
-    {
-        if (e.Key == "Enter") GuardarPerfil();
-        else if (e.Key == "Escape") _guardandoPerfil = false;
-    }
-
-    private void GuardarPerfil()
-    {
-        var nombre = _nombreNuevoPerfil.Trim();
-        if (string.IsNullOrWhiteSpace(nombre)) return;
-
-        if (string.Equals(nombre, SinPerfil, StringComparison.OrdinalIgnoreCase))
-        {
-            Informar($"'{SinPerfil}' es un nombre reservado.", "estado-advertencia");
-            return;
-        }
-
-        var activos = _servicios.Where(s => s.Activo).Select(s => s.Nombre).ToList();
-        if (activos.Count == 0)
-        {
-            Informar("No hay servicios tildados. Tildá al menos uno antes de guardar el perfil.", "estado-advertencia");
-            return;
-        }
-
-        Perfiles.SaveProfile(nombre, activos);
-        RecargarPerfiles();
-        _perfilElegido = nombre;
-        _guardandoPerfil = false;
-        _nombreNuevoPerfil = string.Empty;
-        Informar($"Perfil '{nombre}' guardado con {activos.Count} servicio(s).", "estado-exito");
-    }
-
-    private void EliminarPerfil()
-    {
-        var nombre = PerfilActual();
-        _eliminandoPerfil = false;
-        if (nombre is null) return;
-
-        Perfiles.DeleteProfile(nombre);
-        RecargarPerfiles();
-        _perfilElegido = SinPerfil;
-        RecordarPerfil(null);
-        Informar($"Perfil '{nombre}' eliminado.", "estado-neutro");
-    }
+    private static string ServiciosEnv => Path.Combine(RutasDeTrabajo.AlgoritmoCore, "Dev", "services.env");
 
     // --- Levantar el entorno ------------------------------------------------
 
@@ -291,9 +246,16 @@ public partial class TyeServiceSelectorPagina : IDisposable
     /// </summary>
     private async Task Revisar()
     {
+        // Lo que decide el botón (Levantar o Controlar) es barato: se mira antes que la revisión completa, que con
+        // Docker, netsh y Python tarda unos segundos. Sin esto, al abrir con Tye corriendo el botón decía «Levantar»
+        // hasta que terminaba todo.
+        _entornoCorriendo = LanzadorDeTye.HayTyeCorriendo();
+        _barraAbierta = ArranqueDeLaBarra.EstaCorriendo();
+        StateHasChanged();
+
         try
         {
-            // Las dos consultas levantan procesos (docker, netsh, dotnet user-secrets), así que
+            // Las dos consultas levantan procesos (docker, netsh) o leen el perfil, así que
             // van fuera del hilo de la interfaz.
             var conexion = await Task.Run(ChequeoDePrerrequisitos.ConexionConfigurada);
             var prerrequisitos = await Task.Run(() => new ChequeoDePrerrequisitos().Revisar());
@@ -303,6 +265,7 @@ public partial class TyeServiceSelectorPagina : IDisposable
             _barraAbierta = ArranqueDeLaBarra.EstaCorriendo();
 
             _revision = new RevisionDelEntorno(conexion.Servidor, conexion.Base, conexion.Error, prerrequisitos);
+            _entornoCorriendo = prerrequisitos.HayEntornoCorriendo;
         }
         catch (Exception ex)
         {
@@ -378,6 +341,39 @@ public partial class TyeServiceSelectorPagina : IDisposable
     /// es el de los puertos que Windows le reserva a Hyper-V: sin elevar, el comando contesta
     /// «Error de sistema 5» y el contenedor sigue sin arrancar.
     /// </summary>
+    /// <summary>
+    /// Corre el remedio de un faltante (instalar PyYAML, arrancar un contenedor de Dapr) y vuelve a revisar. Si falla,
+    /// la barra de estado muestra la última línea de lo que dijo el comando.
+    /// </summary>
+    private async Task EjecutarRemedio(FaltanteDelEntorno faltante)
+    {
+        if (faltante.Comando is not { } comando)
+        {
+            return;
+        }
+        _ocupado = true;
+        Informar($"Ejecutando: {faltante.Remedio}", "estado-neutro");
+        StateHasChanged();
+        try
+        {
+            var resultado = await Task.Run(() => ProcessRunner.RunProcess(comando.Ejecutable, comando.Argumentos));
+            var detalle = (resultado.StdErr + "\n" + resultado.StdOut).Split('\n').Select(l => l.Trim()).LastOrDefault(l => l.Length > 0);
+            Informar(resultado.ExitCode == 0
+                    ? "Listo. Revisando de nuevo..."
+                    : $"El comando terminó con error{(detalle is null ? string.Empty : $": {detalle}")}",
+                resultado.ExitCode == 0 ? "estado-exito" : "estado-error");
+        }
+        catch (Exception ex)
+        {
+            Informar($"No se pudo ejecutar: {ex.Message}", "estado-error");
+        }
+        finally
+        {
+            _ocupado = false;
+        }
+        await Revisar();
+    }
+
     private async Task Destrabar(FaltanteDelEntorno faltante)
     {
         _ocupado = true;
@@ -406,35 +402,30 @@ public partial class TyeServiceSelectorPagina : IDisposable
     }
 
     /// <summary>
-    /// Escribe el archivo y nada más, para quien prefiera arrancar tye por su cuenta desde una
-    /// consola. No es el camino principal —para eso está Levantar— pero el comando no desapareció y
-    /// hay quien lo usa así.
+    /// Guarda la selección en el perfil activo (<c>dev.ps1 tye services</c>) sin arrancar nada, para quien
+    /// prefiera levantar con <c>dev.ps1 run</c> desde su consola.
     /// </summary>
     private async Task Generar()
     {
-        var seleccion = _servicios.ToDictionary(s => s.Nombre, s => s.Activo, StringComparer.Ordinal);
-        if (seleccion.Values.All(activo => !activo))
+        if (_servicios.All(s => !s.Activo))
         {
-            Informar("Tildá al menos un servicio antes de generar.", "estado-advertencia");
+            Informar("Tildá al menos un servicio antes de guardar.", "estado-advertencia");
             return;
         }
 
         _ocupado = true;
         StateHasChanged();
-
         try
         {
-            await Task.Run(() => TyeServiceToggler.GenerateSelection(seleccion));
-            RecordarPerfil(PerfilActual());
-
-            var activos = seleccion.Values.Count(activo => activo);
-            Informar(
-                $"{TyeServiceToggler.GeneratedFileName} generado — {activos} servicio(s) activo(s). Corré: {TyeServiceToggler.RunCommand}",
-                "estado-exito");
-        }
-        catch (Exception ex)
-        {
-            Informar($"Error al generar: {ex.Message}", "estado-error");
+            var error = await GuardarEnElPerfil(Destinos());
+            if (error is null)
+            {
+                Informar($"Selección guardada en el perfil {PerfilesService.Shared.Activo?.Nombre}. Arrancá con dev.ps1 run.", "estado-exito");
+            }
+            else
+            {
+                Informar($"dev.ps1 rechazó la selección: {error}", "estado-error");
+            }
         }
         finally
         {
@@ -460,15 +451,20 @@ public partial class TyeServiceSelectorPagina : IDisposable
             return;
         }
 
-        var seleccion = _servicios.ToDictionary(s => s.Nombre, s => s.Activo, StringComparer.Ordinal);
-        if (seleccion.Values.All(activo => !activo))
+        if (_servicios.All(s => !s.Activo))
         {
             Informar("Tildá al menos un servicio antes de levantar.", "estado-advertencia");
             return;
         }
 
+        if (_revision?.Prerrequisitos.Bloqueante is { } bloqueante)
+        {
+            Informar($"No se puede levantar: {bloqueante.Que}", "estado-advertencia");
+            return;
+        }
+
         _ocupado = true;
-        Informar("Generando el archivo y arrancando tye...", "estado-neutro");
+        Informar(SinCompilar ? "Guardando la selección en el perfil y arrancando dev.ps1 run --no-build..." : "Guardando la selección en el perfil y arrancando dev.ps1 run...", "estado-neutro");
         StateHasChanged();
 
         // La barra sale con el clic, antes de generar nada: es lo único que el usuario tiene para
@@ -478,21 +474,20 @@ public partial class TyeServiceSelectorPagina : IDisposable
 
         try
         {
-            await Task.Run(() => TyeServiceToggler.GenerateSelection(seleccion));
+            var error = await GuardarEnElPerfil(Destinos());
+            if (error is not null)
+            {
+                Informar($"dev.ps1 rechazó la selección: {error}", "estado-error");
+                return;
+            }
 
-            // Recién acá queda registrado el perfil: es el momento en que se escribe el archivo, y
-            // el archivo es lo que de verdad va a levantar. Elegir uno sin levantar no cuenta.
-            RecordarPerfil(PerfilActual());
-            SelloDeConexion.Escribir(_revision?.Servidor, _revision?.BaseDeDatos);
+            SelloDeConexion.Escribir(_revision?.Servidor, _revision?.BaseDeDatos, PerfilesService.Shared.Activo?.Nombre);
 
-            var proceso = new LanzadorDeTye().Levantar(
-                TyeServiceToggler.GeneratedFileName,
-                EntornoCompleto.PuertoPrincipal,
-                sinCompilar: false);
+            var proceso = new LanzadorDeTye().Levantar(SinCompilar);
 
             if (proceso is null)
             {
-                Informar("No se pudo arrancar tye. ¿Está instalado como herramienta global de dotnet?", "estado-error");
+                Informar("No se pudo abrir dev.ps1 run. ¿El checkout de AlgoritmoCore tiene perfiles de desarrollo?", "estado-error");
                 return;
             }
 
@@ -527,7 +522,20 @@ public partial class TyeServiceSelectorPagina : IDisposable
     /// revisión, que es lo que alcanza para el rótulo; la decisión de verdad la toma
     /// <see cref="Levantar"/> en el momento del clic.
     /// </summary>
-    private bool HayQueControlar => _revision?.Prerrequisitos.HayEntornoCorriendo == true;
+    private bool HayQueControlar => _entornoCorriendo;
+
+    /// <summary>Si hay un tye corriendo: se mira al empezar cada revisión y se confirma al terminarla.</summary>
+    private bool _entornoCorriendo;
+
+    /// <summary>Levantar con dev.ps1 run --no-build. Tildado por defecto; se recuerda entre sesiones.</summary>
+    private static bool SinCompilar => ConfiguracionDevTools.Compartida.LevantarSinCompilar != false;
+
+    private static void CambiarSinCompilar(ChangeEventArgs e)
+    {
+        var configuracion = ConfiguracionDevTools.Compartida;
+        configuracion.LevantarSinCompilar = e.Value is true ? null : false;
+        configuracion.Guardar();
+    }
 
     /// <summary>
     /// Engancha la barra al entorno que ya está corriendo, sin tocar nada más.
@@ -596,7 +604,15 @@ public partial class TyeServiceSelectorPagina : IDisposable
         _ => "Levantar"
     };
 
-    private string AyudaDelPrincipal => QueOfrece switch
+    /// <summary>
+    /// Levantar con un faltante que hace fallar dev.ps1 run seguro (Python o PyYAML) no tiene sentido: se deshabilita
+    /// hasta que la revisión lo vea resuelto. Controlar, Cancelar y Cerrar no dependen de eso.
+    /// </summary>
+    private bool NoSePuedeLevantar => QueOfrece == Principal.Levantar && _revision?.Prerrequisitos.Bloqueante is not null;
+
+    private string AyudaDelPrincipal => NoSePuedeLevantar
+        ? $"No se puede levantar: {_revision!.Prerrequisitos.Bloqueante!.Que} Resolvelo con el comando de abajo (Ejecutar ▶)."
+        : QueOfrece switch
     {
         Principal.Controlar => "Ya hay un entorno corriendo: abre la barra enganchada a esa instancia",
         Principal.DejarDeControlar => "Cierra la barra. El entorno sigue corriendo: no se frena ningún servicio",
@@ -687,10 +703,29 @@ public partial class TyeServiceSelectorPagina : IDisposable
             try
             {
                 using var reloj = new PeriodicTimer(TimeSpan.FromSeconds(3));
+                var desde = DateTime.Now;
+                var vioElEntorno = false;
                 while (await reloj.WaitForNextTickAsync(corte))
                 {
                     var estado = await _entorno.ObtenerEstadoAsync(corte);
                     var todos = estado.Vivo && estado.Servicios.Count > 0 && estado.Listos == estado.Servicios.Count;
+
+                    // El entorno se bajó (frenado desde la barra, consola de tye cerrada) o nunca llegó a arrancar
+                    // (dev.ps1 falló antes de abrir tye): el botón vuelve a «Levantar». Mientras dev.ps1 prepara,
+                    // todavía no hay proceso de tye, así que recién se da por bajado si se lo vio corriendo o si
+                    // pasaron cinco minutos sin verlo.
+                    var hayTye = estado.Vivo || LanzadorDeTye.HayTyeCorriendo();
+                    vioElEntorno |= hayTye;
+                    if (!hayTye && (vioElEntorno || DateTime.Now - desde > TimeSpan.FromMinutes(5)))
+                    {
+                        await InvokeAsync(async () =>
+                        {
+                            DejarDeMirarElArranque();
+                            await Revisar();
+                            StateHasChanged();
+                        });
+                        return;
+                    }
 
                     if (todos == _todosArriba) continue;
 

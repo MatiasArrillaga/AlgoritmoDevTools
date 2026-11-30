@@ -1,5 +1,5 @@
 ﻿using AlgoritmoDevTools.Core.Infrastructure;
-using AlgoritmoDevTools.Integrations.SoftCerealCore;
+using AlgoritmoDevTools.Integrations.SoftCerealCore.Perfiles;
 
 namespace AlgoritmoDevTools.Tools.TyeServiceSelector.Services.Entorno;
 
@@ -21,7 +21,7 @@ public enum EstadoDelSello
 ///
 /// <para>
 /// <b>Por qué hay que anotarlo.</b> La conexión no se puede averiguar mirando el entorno: sale de
-/// los user-secrets, cada servicio la lee al arrancar y se la queda. Ni el panel de tye ni Docker
+/// el perfil de desarrollo activo, cada servicio la recibe al arrancar y se la queda. Ni el panel de tye ni Docker
 /// la conocen. Si alguien la cambia después, los servicios que ya están corriendo siguen con la
 /// anterior y no hay forma de darse cuenta —salvo recordar con cuál arrancaron, que es esto.
 /// </para>
@@ -38,7 +38,8 @@ public enum EstadoDelSello
 /// <param name="Servidor">Servidor con el que se levantó.</param>
 /// <param name="Base">Base con la que se levantó.</param>
 /// <param name="Cuando">Cuándo, para poder decir «desde las 9:14».</param>
-public sealed record SelloDeConexion(string Servidor, string Base, DateTime Cuando)
+/// <param name="Perfil">Perfil de desarrollo con el que se levantó. Un sello anterior a los perfiles no lo tiene.</param>
+public sealed record SelloDeConexion(string Servidor, string Base, DateTime Cuando, string? Perfil = null)
 {
     private const char Separador = '|';
 
@@ -51,15 +52,18 @@ public sealed record SelloDeConexion(string Servidor, string Base, DateTime Cuan
         var partes = guardado.Split(Separador);
         if (partes.Length < 3) return null;
 
+        var perfil = partes.Length > 3 && !string.IsNullOrWhiteSpace(partes[3]) ? partes[3] : null;
         return DateTime.TryParse(partes[2], out var cuando)
-            ? new SelloDeConexion(partes[0], partes[1], cuando)
-            : new SelloDeConexion(partes[0], partes[1], DateTime.MinValue);
+            ? new SelloDeConexion(partes[0], partes[1], cuando, perfil)
+            : new SelloDeConexion(partes[0], partes[1], DateTime.MinValue, perfil);
     }
 
-    public static void Escribir(string? servidor, string? baseDeDatos)
+    // El perfil va al final para que un sello escrito por una versión anterior se siga leyendo.
+    public static void Escribir(string? servidor, string? baseDeDatos, string? perfil = null)
     {
         var configuracion = ConfiguracionDevTools.Compartida;
-        configuracion.SelloDeConexion = $"{servidor}{Separador}{baseDeDatos}{Separador}{DateTime.Now:O}";
+        configuracion.SelloDeConexion =
+            $"{servidor}{Separador}{baseDeDatos}{Separador}{DateTime.Now:O}{Separador}{perfil ?? PerfilesService.Shared.Activo?.Nombre}";
         configuracion.Guardar();
     }
 
@@ -83,18 +87,22 @@ public sealed record SelloDeConexion(string Servidor, string Base, DateTime Cuan
 
         // La base configurada se devuelve siempre, haya sello o no: sin entorno levantado sigue
         // siendo el dato que interesa —es contra la que va a levantar—.
-        var cadena = SecretService.Shared.GetConnectionString(Constantes.SecretKeys.Development);
-        if (string.IsNullOrWhiteSpace(cadena)) return (EstadoDelSello.SinSello, sello, null);
+        var activo = PerfilesService.Shared.Activo;
+        if (activo is not { Estado: EstadoDelPerfil.Configurado })
+        {
+            return (EstadoDelSello.SinSello, sello, null);
+        }
+        if (sello is null)
+        {
+            return (EstadoDelSello.SinSello, null, activo.Catalogo);
+        }
 
-        var partes = ConnectionStringParser.Parse(cadena);
-        var servidor = partes.GetValueOrDefault("Server");
-        var baseDeDatos = partes.GetValueOrDefault("Database");
+        // La sesión de Tye registra el perfil con el que arrancó: es más fiel que lo anotado acá.
+        var perfilCorriendo = PerfilesService.Shared.Sesiones.Principal()?.Perfil ?? sello.Perfil;
+        var coincide = string.Equals(perfilCorriendo, activo.Nombre, StringComparison.OrdinalIgnoreCase)
+            && string.Equals(sello.Servidor, activo.Servidor, StringComparison.OrdinalIgnoreCase)
+            && string.Equals(sello.Base, activo.Catalogo, StringComparison.OrdinalIgnoreCase);
 
-        if (sello is null) return (EstadoDelSello.SinSello, null, baseDeDatos);
-
-        var coincide = string.Equals(sello.Servidor, servidor, StringComparison.OrdinalIgnoreCase)
-            && string.Equals(sello.Base, baseDeDatos, StringComparison.OrdinalIgnoreCase);
-
-        return (coincide ? EstadoDelSello.Coincide : EstadoDelSello.Difiere, sello, baseDeDatos);
+        return (coincide ? EstadoDelSello.Coincide : EstadoDelSello.Difiere, sello, activo.Catalogo);
     }
 }

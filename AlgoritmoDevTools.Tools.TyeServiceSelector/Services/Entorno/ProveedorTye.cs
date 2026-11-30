@@ -15,8 +15,9 @@ namespace AlgoritmoDevTools.Tools.TyeServiceSelector.Services.Entorno;
 /// <list type="bullet">
 /// <item><b>Reiniciar</b> un servicio es tocarle la fecha a un archivo de su proyecto. Tye corre los
 /// servicios con <c>dotnet watch</c>, que al ver el cambio reinicia ese proceso y ninguno más. Es un
-/// reinicio de verdad —proceso nuevo, no recarga en caliente—, así que el servicio vuelve a leer los
-/// user-secrets: por eso es también la forma de que tome una base de datos distinta.</item>
+/// reinicio de verdad —proceso nuevo, no recarga en caliente—, pero <b>no</b> cambia de base: los secretos
+/// por servicio se preparan al arrancar con <c>dev.ps1 run</c>, y cambiar de perfil exige frenar y volver a arrancar.
+/// Requiere que Tye corra con watch (<c>dev.ps1 run -Watch</c>).</item>
 /// <item><b>Bajar</b> un servicio es matarle el proceso. Tye cuenta la caída pero no lo relanza,
 /// que para esto es lo que queremos. El sidecar se deja vivo a propósito: sin él, el servicio que
 /// vuelve se queda esperando los secretos de Dapr para siempre.</item>
@@ -129,18 +130,10 @@ public sealed class ProveedorTye : IProveedorDeEntorno
         }
     }
 
-    public async Task<bool> SumarServicioAsync(string nombre, CancellationToken cancelacion = default)
-    {
-        var yaml = GeneradorDeYamlSuelto.Generar(nombre);
-        if (yaml is null) return false;
-
-        var puerto = await PrimerPuertoLibreAsync(cancelacion);
-        if (puerto is null) return false;
-
-        // Siempre sin compilar: con otro tye arriba, compilar regenera las bibliotecas compartidas
-        // y mata los procesos del entorno que ya estaba corriendo.
-        return new LanzadorDeTye().Levantar(yaml, puerto.Value, sinCompilar: true) is not null;
-    }
+    // dev.ps1 tye add elige el puerto del panel y corre sin compilar: con otro tye arriba, compilar
+    // regenera las bibliotecas compartidas y mata los procesos del entorno que ya estaba corriendo.
+    public Task<bool> SumarServicioAsync(string nombre, CancellationToken cancelacion = default) =>
+        Task.FromResult(new LanzadorDeTye().Sumar(nombre) is not null);
 
     public async Task<bool> SacarServicioAsync(string nombre, CancellationToken cancelacion = default)
     {
@@ -160,23 +153,6 @@ public sealed class ProveedorTye : IProveedorDeEntorno
         {
             return false;
         }
-    }
-
-    /// <summary>
-    /// El primer puerto de panel sin usar. Es plomería: el servicio conserva los puertos del
-    /// maestro, esto es sólo para que la instancia nueva no choque con las que ya están.
-    /// </summary>
-    private async Task<int?> PrimerPuertoLibreAsync(CancellationToken cancelacion)
-    {
-        var entorno = await ObtenerEstadoAsync(cancelacion);
-        var ocupados = entorno.Paneles.Select(p => p.PuertoDelPanel).ToHashSet();
-
-        for (var puerto = PuertoInicial + 1; puerto < PuertoInicial + PuertosAExplorar; puerto++)
-        {
-            if (!ocupados.Contains(puerto)) return puerto;
-        }
-
-        return null;
     }
 
     // --- Lectura de los paneles ----------------------------------------------

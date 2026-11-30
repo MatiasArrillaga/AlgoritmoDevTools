@@ -1,5 +1,9 @@
 # Referencia técnica y funcional — Selector de Servicios y control del entorno local (Tye)
 
+> **Ventana clásica retirada (27/11/2026).** La vista de Windows Forms y su implementación de `ITool` se eliminaron junto con `--clasico`; la herramienta vive sólo en su pantalla HTML.
+
+> **Cambio de modelo (27/11/2026).** El entorno ya no se levanta con `tye.devtools.yaml`: la selección se guarda en el perfil de desarrollo activo (`dev.ps1 tye services`), el arranque es `dev.ps1 run` y sumar un servicio en caliente es `dev.ps1 tye add`. Cambiar de base es cambiar de perfil y reiniciar Tye. Lo que este documento dice del yaml derivado, `.devYamels`, `GeneradorDeYamlSuelto`, la base leída de user-secrets, los perfiles de servicios guardados (`ProfileRepository`, `UltimoPerfilDeTye`, reemplazados por los escenarios de `Dev/services.env`) y la vista clásica quedó como historia; el contrato vigente está en [Perfiles de desarrollo](../AlgoritmoDevTools.Tools.Perfiles/README.referencia-tecnica-funcional-perfiles-de-desarrollo.md).
+
 Elige con casillas qué microservicios levanta el entorno local, lo levanta, y después lo gobierna desde una barra flotante: reiniciar, bajar y volver a subir un servicio, sumar uno que faltaba, cambiar la base y frenar todo.
 
 Referencia general: [README.md](../README.md) · Interfaz: [interfaz HTML](../AlgoritmoDevTools.UI/README.referencia-tecnica-funcional-interfaz-html.md) · Temas: [temas](../AlgoritmoDevTools.Core/Theming/README.referencia-tecnica-funcional-temas.md)
@@ -129,13 +133,18 @@ Y el chequeo de tye corriendo pasó **antes** del corte por Docker: un entorno y
 
 ### La revisión de prerrequisitos está a la vista, no en un cartel
 
-`ChequeoDePrerrequisitos` mira tres cosas y las muestra permanentemente en la pantalla del Selector, sin interrumpir:
+`ChequeoDePrerrequisitos` mira cuatro cosas y las muestra permanentemente en la pantalla del Selector, sin interrumpir:
 
 | Qué | Por qué importa |
 |---|---|
 | Los contenedores de `dapr init` (`dapr_placement`, `dapr_scheduler`, `dapr_redis`, `dapr_zipkin`) | Sin scheduler los sidecars no completan el arranque y las APIs se quedan esperando a Dapr |
 | Los puertos que esos contenedores necesitan contra los **rangos excluidos de Windows** | Es la causa real del caso de la §7.6 |
 | Que haya una conexión configurada | Sin ella los servicios arrancan y fallan al primer acceso |
+| **Python 3.9+ con PyYAML**, el mismo que usaría `dev.ps1` (`PythonDeDesarrollo`: `SOFTCEREALCORE_PYTHON`, después `python` y `python3` del PATH, el primero 3.9+, como `Get-AlgPython` en `Utils/PowerShell/Portable.psm1`) | `dev.ps1 run` y `tye add` preparan Tye con `prepare_authenticated_tye.py` y `development_secrets.py`, que importan `yaml`: sin PyYAML la consola de Tye termina en `ModuleNotFoundError`. El remedio es el comando exacto para ese ejecutable (`"<python>" -m pip install pyyaml`); DevTools no lo instala solo. Se revisa antes del corte por Docker. *Guardar selección* no lo necesita. |
+
+Un faltante con remedio ejecutable (`FaltanteDelEntorno.Comando`: instalar PyYAML en el Python de dev.ps1, `docker start` de un contenedor de Dapr) muestra al lado del comando un botón **Ejecutar ▶**: lo corre tal cual, sin shell (`ProcessRunner.RunProcess`), informa en la barra de estado y vuelve a revisar. Los remedios con elevación siguen yendo por *Destrabar*; los que son pasos a mano (abrir Docker Desktop) no tienen botón.
+
+**Faltantes que bloquean** (`FaltanteDelEntorno.Bloquea`): sin Python 3.9+ o sin PyYAML, `dev.ps1 run` falla siempre, así que *Levantar* se deshabilita, con el motivo en el tooltip (`ResultadoDePrerrequisitos.Bloqueante`), y `Levantar()` lo vuelve a comprobar. Se habilita solo cuando la revisión periódica lo ve resuelto (por ejemplo, después de *Ejecutar ▶*). *Controlar*, *Cancelar*, *Cerrar* y *Guardar selección* no dependen de eso. Los demás faltantes (Docker, contenedores de Dapr, puertos) **siguen sin bloquear**: Docker puede terminar de arrancar mientras Tye compila.
 
 El pre-vuelo modal se descartó por pedido: interrumpe cada arranque para decir casi siempre que está todo bien.
 
@@ -277,6 +286,28 @@ El sondeo es cada **3 s**. Nada cambia más rápido que eso.
 | Frenar | `DELETE /api/v1/control` en cada panel, esperar a que no quede ninguno, cerrar la consola y limpiar (§9) |
 
 **Frenar espera.** Bajar los diecisiete tarda, y una barra que desaparece enseguida deja al usuario sin saber si terminó. La barra se cierra recién cuando no queda nada arriba, con un tope de 3 minutos.
+
+### Color del ícono cuando se caen servicios
+
+El ícono del entorno (en la pestaña replegada y en la zona de agarre de la barra desplegada) y la luz de estado cambian según `BarraPagina.ClaseDeCaidos`:
+
+| Estado | Color |
+|---|---|
+| Ningún servicio arriba y alguno caído | rojo (`todos-caidos`, `--error`) |
+| No están todos activos: arrancando, reiniciando, o alguno caído o bajado (como el punto, que es naranja por defecto) | naranja (`alguno-caido`, `--advertencia`) |
+| Todos activos | como siempre |
+
+- **Caído** = lo corre tye (`LoCorreTye`), no está `ready` y **no tiene PID**. Uno que arranca tiene PID y todavía no llegó a `ready`: no cuenta (mismo criterio que `FilaDeServicio.Arrancando`). Tampoco cuentan los que se están bajando o subiendo desde la barra (`_esperando`) ni el entorno mientras levanta, frena o reinicia.
+- Un servicio **bajado a mano** desde la barra también queda sin PID: pasado el tiempo de espera se ve como caído. Es intencional por ahora: tye no distingue uno de otro.
+- Sin entorno (tye no responde) no se colorea: no se distingue un tye que se cayó de uno que se frenó.
+
+### Levantar o Controlar se decide primero
+
+Al empezar cada revisión se mira `LanzadorDeTye.HayTyeCorriendo()` (milisegundos) y el botón se ajusta enseguida; la revisión completa (Docker, `netsh`, Python) lo confirma después. Antes, al abrir DevTools con Tye corriendo, el botón decía *Levantar* hasta que terminaba todo. Con un entorno corriendo, además, no se revisa Python con PyYAML: para controlarlo no hace falta, y la revisión se repite cada 5 s.
+
+### El botón principal vuelve a «Levantar» cuando el entorno se baja
+
+Después de *Levantar*, `MirarElArranque` sondea cada 3 s para pasar de *Cancelar* a *Cerrar*. También detecta que el entorno **se bajó** (se frenó desde la barra o se cerró la consola de tye): si el panel no contesta y no hay proceso `tye`, deja de mirar, vuelve a revisar y el botón vuelve a *Levantar*. Mientras `dev.ps1` prepara todavía no hay proceso de tye, así que sólo se da por bajado si antes se lo vio corriendo, o si pasaron 5 minutos sin verlo (`dev.ps1` falló antes de abrir tye). Antes el botón quedaba en *Cancelar* o *Cerrar* para siempre.
 
 ## 7. Qué se puede y qué no con tye corriendo
 
@@ -425,7 +456,6 @@ La raíz del repositorio sale de `RutasDeTrabajo.AlgoritmoCore`, o sea de la car
 | Archivo | Rol |
 |---|---|
 | `AlgoritmoDevTools.UI/Paginas/TyeServiceSelectorPagina.razor(.cs)` | Pantalla del Selector |
-| `Views/TyeServiceSelectorView.cs` | Pantalla de la ventana clásica, bajo `--clasico` |
 | `Services/TyeServiceToggler.cs` | Lectura del maestro y generación del archivo |
 | `Services/ProfileRepository.cs` | CRUD de perfiles |
 | `Services/Entorno/IProveedorDeEntorno.cs` | **La costura.** Todo lo que la barra sabe hacer pasa por acá |
@@ -433,7 +463,7 @@ La raíz del repositorio sale de `RutasDeTrabajo.AlgoritmoCore`, o sea de la car
 | `Services/Entorno/LectorDeEstadoDeTye.cs` | Parser del JSON del panel |
 | `Services/Entorno/EstadoDelEntorno.cs` | Los records en memoria |
 | `Services/Entorno/LanzadorDeTye.cs` | Arranca tye en su consola, y la cierra al frenar |
-| `Services/Entorno/ChequeoDePrerrequisitos.cs` | Contenedores de Dapr, puertos y conexión |
+| `Services/Entorno/ChequeoDePrerrequisitos.cs` | Contenedores de Dapr, puertos, conexión y Python con PyYAML (`Integrations.SoftCerealCore/Perfiles/PythonDeDesarrollo.cs`) |
 | `Services/Entorno/LectorDeRangosExcluidos.cs` | Parser de `netsh` y el cruce con los puertos pedidos |
 | `Services/Entorno/ArregloElevado.cs` | Relanza el arreglo con UAC |
 | `Services/Entorno/SelloDeConexion.cs` | Contra qué base se levantó |

@@ -1,6 +1,7 @@
 ﻿using System.Diagnostics;
 
 using AlgoritmoDevTools.Core.Infrastructure;
+using AlgoritmoDevTools.Integrations.SoftCerealCore.Perfiles;
 
 namespace AlgoritmoDevTools.Tools.TyeServiceSelector.Services.Entorno;
 
@@ -126,47 +127,45 @@ public sealed class LanzadorDeTye
     }
 
     /// <summary>
-    /// Levanta un yaml de tye y devuelve el proceso de la consola, o null si no se pudo arrancar.
+    /// Levanta el entorno con <c>dev.ps1 run</c> en su propia consola y devuelve el proceso, o null si no se pudo.
+    /// dev.ps1 aplica el perfil activo, prepara los secretos por servicio y usa la selección guardada en el perfil:
+    /// un <c>tye run</c> directo arrancaría las APIs sin conexión.
     /// </summary>
-    /// <param name="rutaDelYaml">Ruta del yaml, relativa a la raíz de AlgoritmoCore o absoluta.</param>
-    /// <param name="puertoDelPanel">Dónde abre el panel. El principal usa el 8000.</param>
-    /// <param name="sinCompilar">
-    /// Con <c>--no-build</c>. Es obligatorio cuando ya hay otro tye arriba: compilar vuelve a generar
-    /// las bibliotecas compartidas y eso mata los procesos del entorno que ya estaba corriendo.
-    /// </param>
-    public Process? Levantar(string rutaDelYaml, int puertoDelPanel, bool sinCompilar)
+    /// <param name="sinCompilar">Con <c>--no-build</c> (dev.ps1 también acepta <c>-NoBuild</c>).</param>
+    public Process? Levantar(bool sinCompilar) =>
+        Anotar(AbrirDevPs1(["run", .. sinCompilar ? (string[])["--no-build"] : [], .. Watch()]));
+
+    /// <summary>
+    /// Suma servicios a la sesión que ya corre con <c>dev.ps1 tye add</c> (segunda instancia de Tye, sin compilar).
+    /// Null si el checkout no tiene ese comando o no se pudo abrir la consola.
+    /// </summary>
+    public Process? Sumar(string servicio) =>
+        AccionesDePerfil.SoportaTyeAdd() ? AbrirDevPs1(["tye", "add", servicio, .. Watch()]) : null;
+
+    // Con watch, tocar un archivo del proyecto reinicia ese servicio: la barra depende de eso.
+    // --watch, la forma que usa el equipo con tye; dev.ps1 también acepta -Watch. Con un dev.ps1 que no lo conoce no se
+    // pasa (lo rechazaría y no arrancaría nada).
+    private static string[] Watch() => AccionesDePerfil.SoportaWatch() ? ["--watch"] : [];
+
+    private static Process? AbrirDevPs1(string[] argumentos)
     {
-        var raiz = RutasDeTrabajo.AlgoritmoCore;
-        if (!Directory.Exists(raiz)) return null;
-
-        var argumentos = $"run \"{rutaDelYaml}\" --watch --port {puertoDelPanel}";
-        if (sinCompilar) argumentos += " --no-build";
-
-        var inicio = new ProcessStartInfo
+        if (!RutasDeTrabajo.TieneModeloDePerfiles)
         {
-            FileName = "tye",
-            Arguments = argumentos,
-            WorkingDirectory = raiz,
-            // Con esto Windows le abre su propia ventana y el proceso queda independiente del nuestro.
-            UseShellExecute = true
-        };
-
-        Process? proceso;
-
+            return null;
+        }
         try
         {
-            proceso = Process.Start(inicio);
+            return LanzadorDevPs1.AbrirEnConsola(argumentos);
         }
         catch (Exception)
         {
-            // Tye se instala como herramienta global de dotnet; si no está, no hay nada que lanzar.
             return null;
         }
+    }
 
-        // Fuera del try de arriba a propósito: el PID es un dato auxiliar para poder cerrarle la
-        // consola al frenar, y el archivo de configuración lo escriben varios procesos. Si el
-        // guardado falla y eso devolviera null, la pantalla diría que tye no arrancó con tye ya
-        // corriendo, y encima sin barra.
+    // El PID es auxiliar, para cerrarle la consola al frenar: si no se puede guardar, el cierre cae al barrido por nombre.
+    private static Process? Anotar(Process? proceso)
+    {
         try
         {
             if (proceso is not null)
@@ -179,7 +178,6 @@ public sealed class LanzadorDeTye
         {
             // Sin el PID anotado el cierre de la consola cae al barrido por nombre.
         }
-
         return proceso;
     }
 }

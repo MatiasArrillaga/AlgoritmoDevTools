@@ -7,12 +7,9 @@ namespace AlgoritmoDevTools.Tools.TyeServiceSelector.Services;
 public sealed record TyeService(string Name, bool Enabled);
 
 /// <summary>
-/// Lee la lista de servicios del <c>tye.yaml</c> de AlgoritmoCore y genera un archivo
-/// derivado (<see cref="GeneratedFileName"/>) donde los servicios no seleccionados quedan
-/// comentados. El master nunca se modifica: se corre con <c>tye run tye.devtools.yaml --watch</c>.
-///
-/// El toggle es por comentarios de línea (prefijo "# ") para que sea reversible y preserve
-/// todo el formato del yaml — no se usa un parser YAML que reformatearía y perdería comentarios.
+/// Lee la lista de servicios del <c>tye.yaml</c> de AlgoritmoCore, sin los sidecars. Ya no genera un yaml
+/// derivado: la selección se guarda en el perfil de desarrollo (<c>dev.ps1 tye services</c>) y se arranca
+/// con <c>dev.ps1 run</c>.
 ///
 /// <para>
 /// <b>Cada servicio arrastra su sidecar Dapr.</b> Hasta el commit <c>0dd570fa5</c> de
@@ -33,9 +30,6 @@ public sealed record TyeService(string Name, bool Enabled);
 /// </summary>
 public static class TyeServiceToggler
 {
-    public const string GeneratedFileName = "tye.devtools.yaml";
-    public const string RunCommand = "tye run " + GeneratedFileName + " --watch";
-
     /// <summary>Sufijo que identifica al sidecar Dapr de otro servicio de la misma lista.</summary>
     public const string DaprSuffix = "-dapr";
 
@@ -43,7 +37,6 @@ public static class TyeServiceToggler
     public static string AlgoritmoCoreRoot => RutasDeTrabajo.AlgoritmoCore;
 
     public static string MasterYamlPath => Path.Combine(AlgoritmoCoreRoot, "tye.yaml");
-    public static string GeneratedYamlPath => Path.Combine(AlgoritmoCoreRoot, GeneratedFileName);
 
     // "- name: cereales" en la columna 0 (sobre la línea ya descomentada).
     // El ancla "^" sin TrimStart es lo que distingue un servicio de una variable de entorno:
@@ -52,9 +45,8 @@ public static class TyeServiceToggler
         new(@"^-\s*name:\s*(\S+)", RegexOptions.Compiled);
 
     /// <summary>
-    /// Lista los servicios seleccionables desde el master (fuente de la lista completa, sin los
-    /// sidecars) y superpone el estado activo/inactivo desde el archivo generado si ya existe.
-    /// Servicios nuevos en el master que todavía no están en el generado se consideran activos.
+    /// Lista los servicios del master, sin los sidecars. Qué está elegido no sale de acá sino del perfil
+    /// de desarrollo activo: un <c>tye.devtools.yaml</c> que haya quedado de antes se ignora.
     /// </summary>
     public static IReadOnlyList<TyeService> ReadServices()
     {
@@ -66,64 +58,16 @@ public static class TyeServiceToggler
             .ToList();
         var declarados = Declarados(masterNames);
 
-        Dictionary<string, bool>? state = null;
-        if (File.Exists(GeneratedYamlPath))
-            state = FindServiceBlocks(File.ReadAllLines(GeneratedYamlPath))
-                .ToDictionary(b => b.Name, b => b.Enabled);
-
         return masterNames
             .Where(name => !EsSidecar(name, declarados))
-            .Select(name =>
-            {
-                bool enabled = state is null || !state.TryGetValue(name, out var on) || on;
-                return new TyeService(name, enabled);
-            })
+            .Select(name => new TyeService(name, true))
             .ToList();
-    }
-
-    /// <summary>
-    /// Copia el master comentando los servicios que <paramref name="selection"/> da por apagados
-    /// —cada uno junto con su sidecar Dapr— y escribe el archivo generado. Servicios ausentes en
-    /// el diccionario quedan activos.
-    /// </summary>
-    public static void GenerateSelection(IReadOnlyDictionary<string, bool> selection)
-    {
-        if (!File.Exists(MasterYamlPath))
-            throw new FileNotFoundException($"No se encontró el master en {MasterYamlPath}.");
-
-        var lines = File.ReadAllLines(MasterYamlPath);
-
-        // Comment/Uncomment no cambia la cantidad de líneas, así que los índices de los bloques
-        // (calculados sobre el master original) siguen siendo válidos.
-        var blocks = FindServiceBlocks(lines);
-        var declarados = Declarados(blocks.Select(b => b.Name));
-
-        foreach (var b in blocks)
-        {
-            // El sidecar sigue la decisión de su servicio, no la propia: nunca se ofreció en la UI.
-            var principal = ServicioPrincipal(b.Name, declarados);
-            bool enabled = !selection.TryGetValue(principal, out var on) || on;
-
-            // Tocar solo lo que cambia de estado. Un bloque que ya viene del master como
-            // corresponde se copia tal cual, y así sobreviven los comentarios escritos a mano que
-            // caen dentro de él (p. ej. "# Cada proceso prepara el estado persistente antes de
-            // ejecutar su sidecar." justo antes de cereales-dapr): descomentar el bloque entero
-            // los convertiría en yaml inválido.
-            if (enabled == b.Enabled) continue;
-
-            for (int i = b.Start; i < b.End; i++)
-                lines[i] = enabled ? Uncomment(lines[i]) : Comment(lines[i]);
-        }
-
-        File.WriteAllLines(GeneratedYamlPath, lines);
     }
 
     /// <summary>
     /// Las líneas del maestro que definen un servicio, tal cual están escritas.
     ///
-    /// Lo usa el generador del yaml suelto, que arma un derivado con un servicio solo: copiar el
-    /// bloque en vez de volver a escribirlo es lo que garantiza que el servicio agregado arranque
-    /// con los mismos puertos y las mismas variables que si lo hubiera levantado el entorno entero.
+    /// Lo usa <see cref="PuertoDelMaestro"/> para mostrar el puerto de un servicio antes de levantarlo.
     /// </summary>
     public static IReadOnlyList<string>? BloqueDelMaestro(string nombre)
     {
@@ -164,13 +108,6 @@ public static class TyeServiceToggler
 
     private static HashSet<string> Declarados(IEnumerable<string> names)
         => new(names, StringComparer.OrdinalIgnoreCase);
-
-    /// <summary>
-    /// Servicio cuya decisión manda sobre <paramref name="name"/>: el propio, salvo que sea el
-    /// sidecar de otro servicio de la lista, caso en el que manda ese otro.
-    /// </summary>
-    private static string ServicioPrincipal(string name, IReadOnlySet<string> declarados)
-        => EsSidecar(name, declarados) ? name[..^DaprSuffix.Length] : name;
 
     /// <summary>
     /// Un servicio es sidecar si se llama "X-dapr" y "X" también está declarado. La condición
@@ -251,23 +188,6 @@ public static class TyeServiceToggler
     }
 
     // --- Comment helpers ----------------------------------------------------
-
-    /// <summary>Comenta la línea con "# " preservando la indentación. Idempotente.</summary>
-    private static string Comment(string line)
-    {
-        if (string.IsNullOrWhiteSpace(line)) return line;
-        int i = LeadingWhitespace(line);
-        string leading = line[..i];
-        string rest = line[i..];
-        return rest.StartsWith("#") ? line : leading + "# " + rest;
-    }
-
-    /// <summary>Quita el prefijo de comentario si lo tiene. Idempotente.</summary>
-    private static string Uncomment(string line)
-    {
-        var (text, wasCommented) = Decomment(line);
-        return wasCommented ? text : line;
-    }
 
     /// <summary>Devuelve la línea sin el prefijo "# " (preservando indentación) y si estaba comentada.</summary>
     private static (string Text, bool WasCommented) Decomment(string line)
