@@ -504,6 +504,14 @@ public partial class BarraPagina : IDisposable
             return;
         }
 
+        // Cambiar de base vuelve a levantar el entorno: con una migración corriendo, dev.ps1 lo rechazaría.
+        if (EjecucionDesacoplada.EnCurso() is { } tarea)
+        {
+            _errorDeBases = EjecucionDesacoplada.MotivoParaNoLevantar(tarea);
+            StateHasChanged();
+            return;
+        }
+
         _enCurso = _perfilElegido;
         _errorDeBases = null;
         StateHasChanged();

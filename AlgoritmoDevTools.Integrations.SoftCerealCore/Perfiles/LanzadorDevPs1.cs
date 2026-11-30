@@ -51,6 +51,29 @@ public sealed class LanzadorDevPs1
         exit $codigo
         """;
 
+    // "Sólo faltantes": dev.ps1 acepta un solo -Domain, así que se corre db 31 -Domain una vez por dominio, en el orden
+    // recibido, y se frena en el primero que falla. Va dentro del envoltorio con log, como cualquier acción desacoplada.
+    private const string MigrarDominios = """
+        # Generado por AlgoritmoDevTools. Corre dev.ps1 db 31 -Domain para cada dominio y frena en el primero que falla.
+        param(
+            [Parameter(Mandatory)][string]$DevScript,
+            [Parameter(ValueFromRemainingArguments)][string[]]$Dominios
+        )
+        $ErrorActionPreference = 'Stop'
+        $numero = 0
+        foreach ($dominio in $Dominios) {
+            $numero++
+            Write-Host "> Faltantes: db 31 -Domain $dominio ($numero de $($Dominios.Count))"
+            $global:LASTEXITCODE = 0
+            & $DevScript db 31 -Domain $dominio
+            if ($LASTEXITCODE) {
+                Write-Host "ERROR: db 31 -Domain $dominio termino con codigo $LASTEXITCODE; no se corrieron los dominios siguientes."
+                exit $LASTEXITCODE
+            }
+        }
+        exit 0
+        """;
+
     // Alta guiada sin Read-Host: mismos pasos que 'dev.ps1 use' para un perfil nuevo. Los datos llegan por stdin en base64.
     private const string AltaDePerfil = """
         # Generado por AlgoritmoDevTools. Alta guiada de un perfil de desarrollo.
@@ -314,6 +337,28 @@ public sealed class LanzadorDevPs1
         using var proceso = Process.Start(psi) ?? throw new InvalidOperationException("No se pudo iniciar la restauración.");
         proceso.StandardInput.Write(datosBase64);
         proceso.StandardInput.Close();
+        return proceso.Id;
+    }
+
+    /// <summary>
+    /// Lanza desacoplado <c>dev.ps1 db 31 -Domain</c> para cada dominio, uno detrás del otro (<c>migrar-dominios.ps1</c>
+    /// dentro del envoltorio con log). Frena en el primero que falla. Devuelve el PID.
+    /// </summary>
+    public static int IniciarDominiosDesacoplado(IReadOnlyList<string> codigos, string log)
+    {
+        var psi = new ProcessStartInfo
+        {
+            FileName = Ejecutable(),
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            WorkingDirectory = RutasDeTrabajo.AlgoritmoCore
+        };
+        foreach (var argumento in (string[])[.. ArgumentosBase(Script("ejecutar-dev-log.ps1", EnvoltorioConLog)), log,
+                     Script("migrar-dominios.ps1", MigrarDominios), RutasDeTrabajo.DevScript, .. codigos])
+        {
+            psi.ArgumentList.Add(argumento);
+        }
+        using var proceso = Process.Start(psi) ?? throw new InvalidOperationException("No se pudo iniciar dev.ps1.");
         return proceso.Id;
     }
 

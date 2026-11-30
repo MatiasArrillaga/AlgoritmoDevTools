@@ -69,6 +69,40 @@
 <TituloDeGrupo Texto="@($"Base de datos del perfil{(HayPerfilUtilizable ? $": {Perfil!.Catalogo}" : string.Empty)}")"
                Ayuda="Aplica las migraciones de tu checkout y vuelve a dar los permisos de cada dominio (dev.ps1 db 31). Escribe en SQL: antes detené Tye, las APIs y la UI. Sigue aunque cierres DevTools. Para crear una base desde cero o restaurar un backup, usá Perfiles." />
 
+@*
+    Indicador de migraciones pendientes: compara las [Migration] del checkout con dbo.__EFMigrationsHistory de la base
+    del perfil (sólo SELECT). No ve cambios de modelo sin migración (el 31 los genera con migrations add) ni la
+    preparación y los objetos SQL finales, que corren siempre: es un indicador, no una garantía.
+*@
+@if (HayPerfilUtilizable)
+{
+    <div class="fila linea-estado @(_errorDePendientes is not null ? "estado-advertencia" : null)" style="margin-top:0"
+         title="@TooltipDePendientes">
+        @if (_revisandoPendientes && _pendientes is null)
+        {
+            <span class="girando"></span>
+            <span>Revisando qué migraciones le faltan a la base...</span>
+        }
+        else if (_errorDePendientes is { } error)
+        {
+            <span>No se pudo revisar qué falta migrar: @error</span>
+        }
+        else if (_pendientes is { Total: 0 })
+        {
+            <span>Sin migraciones pendientes: la base tiene todas las migraciones de tu checkout.</span>
+        }
+        else if (_pendientes is { } pendientes)
+        {
+            <span>
+                @(pendientes.HistorialExiste ? "Migraciones pendientes" : "La base no tiene historial de EF: todo está pendiente")
+                · <b>@ResumenDePendientes</b>. @SugerenciaDePendientes
+            </span>
+        }
+        <button type="button" class="btn btn-icono" disabled="@_revisandoPendientes" @onclick="RevisarPendientesAsync" aria-label="Revisar migraciones pendientes"
+                title="Vuelve a comparar las migraciones del checkout con el historial de EF de la base (sólo lectura).">@((MarkupString)IconosSvg.Refrescar)</button>
+    </div>
+}
+
 @* Un solo grupo: el dominio elegido arriba, todos, o retomar el 31 que falló (sólo si falló y dev.ps1 acepta -FromDomain). *@
 <div class="fila" style="margin-top:0">
     <span>Correr migración de:</span>
@@ -81,6 +115,9 @@
         </button>
         <button type="button" disabled="@(!HayPerfilUtilizable || Ocupado)" @onclick="() => Pedir(AccionDeBase.Todos)"
                 title="dev.ps1 db 31: lo de todos los días después de traer cambios de master.">Todos los dominios</button>
+        @* Sólo los dominios que el indicador marca con migraciones pendientes, un db 31 -Domain por dominio. *@
+        <button type="button" disabled="@(!HayPerfilUtilizable || Ocupado || !HayFaltantes)" @onclick="PedirFaltantes"
+                title="@TituloDeFaltantes">Sólo faltantes</button>
         @* Propone el dominio donde quedó el último 31 (falló, se pausó o se frenó); el combo deja elegir otro. *@
         <button type="button" disabled="@(!HayPerfilUtilizable || Ocupado || !AccionesDePerfil.SoportaRetomar())" @onclick="() => Retomar(DesdeCodigo)"
                 title="@TituloDeRetomar">Desde
@@ -91,7 +128,7 @@
     </div>
 </div>
 
-@if (_confirmando is AccionDeBase.Dominio or AccionDeBase.Todos or AccionDeBase.Retomar)
+@if (_confirmando is AccionDeBase.Dominio or AccionDeBase.Todos or AccionDeBase.Retomar or AccionDeBase.Faltantes)
 {
     <div class="confirmacion">
         <p>
@@ -99,12 +136,17 @@
             {
                 AccionDeBase.Dominio => $" (sólo {NombreDe(SoloCodigo)}, {SoloCodigo})",
                 AccionDeBase.Retomar => $" desde {_desdeDominio} hasta el final",
+                AccionDeBase.Faltantes => $" (sólo faltantes: {NombresDe(_faltantes)})",
                 _ => string.Empty
             })?
         </p>
         @if (_confirmando == AccionDeBase.Dominio)
         {
             <p class="sub">Las migraciones son del dominio elegido, pero la preparación y los objetos finales SQL abarcan toda la base.</p>
+        }
+        else if (_confirmando == AccionDeBase.Faltantes && _faltantes.Count > 1)
+        {
+            <p class="sub">Corre db 31 -Domain una vez por dominio, en el orden del catálogo, y frena en el primero que falla. La preparación y los objetos finales SQL se repiten en cada uno.</p>
         }
         <div class="acciones">
             <button type="button" class="btn btn-primario" @onclick="Confirmar">Actualizar</button>

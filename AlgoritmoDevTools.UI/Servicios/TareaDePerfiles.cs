@@ -142,6 +142,10 @@ public sealed class TareaDePerfiles : IDisposable
         return migraciones.Count - Math.Max(desde, 0);
     }
 
+    /// <summary>Pasos de "Sólo faltantes": la suma de los contextos de cada dominio, como si fueran un -Domain por vez.</summary>
+    public static int? PasosDeMigracion(IReadOnlyList<ContextoDeMigracion>? migraciones, IReadOnlyList<string> dominios) =>
+        migraciones is null ? null : dominios.Sum(d => PasosDeMigracion(migraciones, d, null) ?? 0);
+
     /// <summary>Inicia una tarea nueva. Devuelve false si ya hay una corriendo.</summary>
     /// <param name="previos">Pasos ya hechos (al retomar): el avance arranca desde ahí y no desde cero.</param>
     /// <param name="lanzar">Otro lanzamiento en lugar de dev.ps1 (la restauración): recibe el log y devuelve el PID.</param>

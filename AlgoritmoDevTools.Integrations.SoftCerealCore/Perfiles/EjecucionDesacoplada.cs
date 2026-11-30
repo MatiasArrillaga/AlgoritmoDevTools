@@ -40,6 +40,17 @@ public static class EjecucionDesacoplada
         }
     }
 
+    /// <summary>
+    /// La acción de dev.ps1 (30, 31, adopt, restaurar) que sigue corriendo, o null. Lee el estado en disco, así que
+    /// sirve desde cualquier ventana: el Selector y la barra la usan para no levantar Tye en medio de una migración.
+    /// </summary>
+    public static EstadoDeEjecucion? EnCurso() => Actual() is { } estado && CodigoDeSalida(estado) is null ? estado : null;
+
+    /// <summary>Por qué no se puede levantar Tye mientras corre <paramref name="estado"/>: el texto del aviso.</summary>
+    public static string MotivoParaNoLevantar(EstadoDeEjecucion estado) =>
+        $"No se puede levantar el entorno mientras corre «{estado.Accion}» sobre el perfil {estado.Perfil}: dev.ps1 escribe en la base "
+        + "y exige que Tye, las APIs y la UI estén detenidos. Esperá a que termine (se ve en Migraciones o en Perfiles).";
+
     /// <param name="argumentos">Los de dev.ps1; sus dos primeros también nombran el log.</param>
     /// <param name="lanzar">Otro lanzamiento en lugar de dev.ps1 (la restauración): recibe el log y devuelve el PID.</param>
     public static EstadoDeEjecucion Iniciar(string accion, string perfil, IReadOnlyList<string> argumentos, int? total, int previos = 0,

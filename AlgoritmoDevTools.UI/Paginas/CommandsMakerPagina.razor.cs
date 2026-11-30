@@ -27,7 +27,7 @@ public partial class CommandsMakerPagina : IDisposable
     [Inject]
     private IJSRuntime JS { get; set; } = default!;
 
-    private enum AccionDeBase { Ninguna, Dominio, Todos, Retomar }
+    private enum AccionDeBase { Ninguna, Dominio, Todos, Retomar, Faltantes }
 
     private readonly PerfilesService _perfiles = PerfilesService.Shared;
     private IReadOnlyList<ContextoDeMigracion> _migraciones = [];
@@ -38,6 +38,9 @@ public partial class CommandsMakerPagina : IDisposable
 
     private AccionDeBase _confirmando;
     private string? _desdeDominio;
+
+    /// <summary>Dominios que se van a migrar con "Sólo faltantes", fijados al pedirlo (lo que se confirma es lo que corre).</summary>
+    private IReadOnlyList<string> _faltantes = [];
     /// <summary>La salida de dev.ps1 arranca oculta: se despliega con el ojo.</summary>
     private bool _mostrandoSalida;
 
@@ -70,11 +73,12 @@ public partial class CommandsMakerPagina : IDisposable
 
     /// <summary>
     /// Desde qué dominio se migra: el elegido en el combo; si no se eligió, donde quedó el último 31 (falló, se pausó o
-    /// se frenó); si no hay, el dominio de los comandos al abrir la pantalla. Igual que "Sólo", cambiar después el
-    /// combo de los comandos no lo arrastra.
+    /// se frenó); si no, el primer dominio con migraciones pendientes; si no hay, el dominio de los comandos al abrir la
+    /// pantalla. Igual que "Sólo", cambiar después el combo de los comandos no lo arrastra.
     /// </summary>
     private string DesdeCodigo => _desdeElegido
         ?? (Tarea.HayQueRetomar ? Tarea.DominioQueFallo : null)
+        ?? _pendientes?.DominiosPendientes.FirstOrDefault()
         ?? (_desdeInicial ??= CodigoDelDominio);
 
     /// <summary>Un dominio por código, en el orden en que los recorre el 31 (el del catálogo).</summary>
@@ -82,10 +86,21 @@ public partial class CommandsMakerPagina : IDisposable
         .Select(m => (m.Codigo, m.Dominio))
         .DistinctBy(m => m.Codigo, StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>Opciones de los desplegables de "Sólo" y "Desde": nombre y código; en "Desde", marca dónde quedó el 31.</summary>
+    /// <summary>
+    /// Opciones de los desplegables de "Sólo" y "Desde": nombre, código y cuántas migraciones le faltan a la base; en
+    /// "Desde", además marca dónde quedó el 31.
+    /// </summary>
     private IEnumerable<(string Valor, string Texto)> OpcionesDeDominio(bool marcarDondeQuedo) => DominiosEnOrden.Select(d =>
         (d.Codigo, $"{d.Nombre} ({d.Codigo})"
+            + TextoDePendientes(_pendientes?.PendientesDe(d.Codigo) ?? 0)
             + (marcarDondeQuedo && Tarea.HayQueRetomar && d.Codigo == Tarea.DominioQueFallo ? " · donde quedó" : string.Empty)));
+
+    private static string TextoDePendientes(int cantidad) => cantidad switch
+    {
+        0 => string.Empty,
+        1 => " · 1 pendiente",
+        _ => $" · {cantidad} pendientes"
+    };
 
     /// <summary>Por qué "Desde" está o no habilitado: hace falta un dev.ps1 que acepte -FromDomain.</summary>
     private string TituloDeRetomar => AccionesDePerfil.SoportaRetomar()
@@ -115,9 +130,11 @@ public partial class CommandsMakerPagina : IDisposable
         _perfiles.Cambio += AlCambiarElPerfil;
         Tarea.Cambio += AlCambiarLaTarea;
         Tarea.Terminada += AlTerminarLaTarea;
+        _ = RevisarPendientesAsync();
     }
 
-    private void AlCambiarElPerfil(object? sender, EventArgs e) => _ = InvokeAsync(StateHasChanged);
+    // Otro perfil es otra base: lo pendiente se vuelve a revisar.
+    private void AlCambiarElPerfil(object? sender, EventArgs e) => _ = InvokeAsync(RevisarPendientesAsync);
 
     private void AlCambiarLaTarea(object? sender, EventArgs e) => _ = InvokeAsync(StateHasChanged);
 
@@ -184,7 +201,26 @@ public partial class CommandsMakerPagina : IDisposable
     {
         _confirmando = AccionDeBase.Ninguna;
         _desdeDominio = null;
+        _faltantes = [];
     }
+
+    /// <summary>"Sólo faltantes": los dominios con migraciones pendientes, en el orden del 31.</summary>
+    private void PedirFaltantes()
+    {
+        Pedir(AccionDeBase.Faltantes);
+        _faltantes = _confirmando == AccionDeBase.Faltantes ? _pendientes?.DominiosPendientes ?? [] : [];
+    }
+
+    private bool HayFaltantes => _pendientes is { Total: > 0 } && !_revisandoPendientes;
+
+    private string NombresDe(IEnumerable<string> codigos) => string.Join(", ", codigos.Select(NombreDe));
+
+    /// <summary>Qué corre "Sólo faltantes", o por qué está deshabilitado.</summary>
+    private string TituloDeFaltantes => HayFaltantes
+        ? $"dev.ps1 db 31 -Domain para cada dominio con migraciones pendientes ({NombresDe(_pendientes!.DominiosPendientes)}), uno detrás del otro; "
+          + "frena en el primero que falla. Cada corrida repite la preparación y los objetos SQL finales. No incluye dominios cuyo "
+          + "modelo cambió sin migración: eso sólo lo detecta el 31 al compilar."
+        : "No hay migraciones pendientes según el indicador de arriba.";
 
     private void Retomar(string dominio)
     {
@@ -207,6 +243,17 @@ public partial class CommandsMakerPagina : IDisposable
                 Iniciar(TareaDePerfiles.AccionActualizar, AccionesDePerfil.ArgumentosDeActualizar(null, null),
                     TareaDePerfiles.PasosDeMigracion(_migraciones, null, null), "Base actualizada.");
                 break;
+            case AccionDeBase.Faltantes when _faltantes is [var unico]:
+                // Un solo dominio: es lo mismo que "Sólo".
+                Iniciar(TareaDePerfiles.AccionActualizar, AccionesDePerfil.ArgumentosDeActualizar(unico, null),
+                    TareaDePerfiles.PasosDeMigracion(_migraciones, unico, null), $"Migraciones de {NombreDe(unico)} aplicadas.");
+                break;
+            case AccionDeBase.Faltantes when _faltantes.Count > 1:
+                // dev.ps1 acepta un solo -Domain: un script desacoplado lo corre una vez por dominio.
+                var codigos = _faltantes;
+                Iniciar(TareaDePerfiles.AccionActualizar, ["db", "31", "faltantes"], TareaDePerfiles.PasosDeMigracion(_migraciones, codigos),
+                    $"Migraciones faltantes aplicadas ({NombresDe(codigos)}).", lanzar: log => LanzadorDevPs1.IniciarDominiosDesacoplado(codigos, log));
+                break;
             case AccionDeBase.Retomar when _desdeDominio is { } desde:
                 // El avance sigue desde donde quedó: el total es el de la corrida completa y los pasos anteriores al
                 // dominio que falló ya cuentan como hechos.
@@ -217,13 +264,15 @@ public partial class CommandsMakerPagina : IDisposable
                 break;
         }
         _desdeDominio = null;
+        _faltantes = [];
     }
 
     /// <summary>Lanza la acción desacoplada: sigue aunque DevTools se cierre.</summary>
-    private void Iniciar(string accion, IReadOnlyList<string> argumentos, int? pasos, string exito, int previos = 0)
+    private void Iniciar(string accion, IReadOnlyList<string> argumentos, int? pasos, string exito, int previos = 0,
+        Func<string, int>? lanzar = null)
     {
         var perfil = Perfil?.Nombre ?? string.Empty;
-        if (Tarea.Iniciar(accion, perfil, argumentos, pasos, previos))
+        if (Tarea.Iniciar(accion, perfil, argumentos, pasos, previos, lanzar))
         {
             _verificacion = string.Empty;
             _alTerminar = (exito, perfil);
@@ -237,6 +286,8 @@ public partial class CommandsMakerPagina : IDisposable
     /// <summary>Si la tarea se lanzó desde esta pantalla: informa y verifica el perfil (30 y 31 dejan las identidades scc_* en él).</summary>
     private void AlTerminarLaTarea(object? sender, int codigo) => _ = InvokeAsync(async () =>
     {
+        // Cualquier corrida de dev.ps1 (de acá o de Perfiles, bien o mal) pudo aplicar migraciones.
+        _ = RevisarPendientesAsync();
         // Si la corrida se cortó (falló, se pausó o se frenó), "Desde" vuelve a proponer donde quedó; si no, conserva
         // lo que se eligió.
         if (codigo != 0)
@@ -298,6 +349,85 @@ public partial class CommandsMakerPagina : IDisposable
         }
     }
 
+    // --- Migraciones pendientes (indicador) ---------------------------------------------------------------
+
+    /// <summary>Lo que le falta a la base del perfil respecto del checkout; null mientras no se pudo revisar.</summary>
+    private EstadoDeMigraciones? _pendientes;
+
+    /// <summary>Por qué no se pudo revisar (base inaccesible, servidor compartido...); null si se pudo o no se intentó.</summary>
+    private string? _errorDePendientes;
+
+    private bool _revisandoPendientes;
+
+    private CancellationTokenSource? _cancelarRevision;
+
+    /// <summary>
+    /// Compara, en segundo plano, las migraciones del checkout con el historial de EF de la base del perfil. Es un
+    /// indicador: no ve cambios de modelo sin migración ni la preparación y los objetos SQL finales del 31.
+    /// </summary>
+    private async Task RevisarPendientesAsync()
+    {
+        _cancelarRevision?.Cancel();
+        var cancelar = _cancelarRevision = new CancellationTokenSource();
+        var cadena = HayPerfilUtilizable ? _perfiles.CadenaParaMigraciones() : null;
+        if (cadena is null || _migraciones.Count == 0)
+        {
+            _pendientes = null;
+            _errorDePendientes = null;
+            _revisandoPendientes = false;
+            StateHasChanged();
+            return;
+        }
+
+        _revisandoPendientes = true;
+        StateHasChanged();
+        try
+        {
+            var estado = await Task.Run(() => MigracionesPendientes.RevisarAsync(RutasDeTrabajo.AlgoritmoCore, _migraciones, cadena, cancelar.Token));
+            _pendientes = cancelar.IsCancellationRequested ? _pendientes : estado;
+            _errorDePendientes = cancelar.IsCancellationRequested ? _errorDePendientes : null;
+        }
+        catch (Exception ex)
+        {
+            // Si llegó otra revisión (cambio de perfil o fin de tarea), manda esa y este error ya no importa.
+            if (!cancelar.IsCancellationRequested)
+            {
+                _pendientes = null;
+                _errorDePendientes = ex.Message.Split('\n')[0].Trim();
+            }
+        }
+        if (!cancelar.IsCancellationRequested)
+        {
+            _revisandoPendientes = false;
+            StateHasChanged();
+        }
+    }
+
+    /// <summary>Dominios con pendientes, en el orden del 31, con nombre y cantidad: "Cereales (2), Stock (1)".</summary>
+    private string ResumenDePendientes => string.Join(", ", (_pendientes?.DominiosPendientes ?? [])
+        .Select(codigo => $"{NombreDe(codigo)} ({_pendientes!.PendientesDe(codigo)})"));
+
+    /// <summary>Qué conviene correr según cuántos dominios tienen pendientes.</summary>
+    private string SugerenciaDePendientes => _pendientes?.DominiosPendientes switch
+    {
+        [var unico] => $"Alcanza con Sólo {NombreDe(unico)}.",
+        [var primero, ..] => $"Conviene Desde {NombreDe(primero)} o Todos los dominios.",
+        _ => string.Empty
+    };
+
+    /// <summary>Cada contexto con los ids de sus migraciones pendientes.</summary>
+    private string DetalleDePendientes => string.Join(Environment.NewLine, (_pendientes?.Contextos ?? [])
+        .Where(c => c.Pendientes.Count > 0)
+        .Select(c => $"{c.Contexto.Dominio} · {c.Contexto.Contexto}:{Environment.NewLine}  {string.Join($"{Environment.NewLine}  ", c.Pendientes)}"));
+
+    private const string LimitacionDePendientes = "Es un indicador, no una garantía: no ve cambios de modelo sin migración "
+        + "(el 31 también corre migrations add y los genera) ni la preparación y los objetos SQL finales, que corren siempre.";
+
+    /// <summary>Tooltip del resumen: el detalle de lo pendiente, si hay, y siempre la limitación del indicador.</summary>
+    private string TooltipDePendientes => _pendientes is { Total: > 0 }
+        ? $"{DetalleDePendientes}{Environment.NewLine}{Environment.NewLine}{LimitacionDePendientes}"
+        : LimitacionDePendientes;
+
     private void SincronizarMenu() => MenuContextualComandos.Sincronizar(Dominios.GetAll(), Dominios.GetRecientes());
 
     private void Informar(string texto, string clase) => Barra.Informar(texto, clase);
@@ -307,6 +437,7 @@ public partial class CommandsMakerPagina : IDisposable
         _perfiles.Cambio -= AlCambiarElPerfil;
         Tarea.Cambio -= AlCambiarLaTarea;
         Tarea.Terminada -= AlTerminarLaTarea;
+        _cancelarRevision?.Cancel();
         Barra.Limpiar();
     }
 }

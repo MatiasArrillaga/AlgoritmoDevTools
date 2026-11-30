@@ -297,8 +297,10 @@ public partial class TyeServiceSelectorPagina : IDisposable
         // Mientras falte algo, porque el remedio pasa por afuera de esta pantalla; y mientras haya
         // entorno corriendo, porque si no se frena desde la barra el botón se queda diciendo
         // «Controlar» para siempre.
-        var hayQueSeguirMirando = _revision is not null
-            && (!_revision.Prerrequisitos.Listo || _revision.Prerrequisitos.HayEntornoCorriendo);
+        // Con una migración en curso también se sigue mirando: Levantar se habilita solo cuando termina.
+        var hayQueSeguirMirando = (_revision is not null
+            && (!_revision.Prerrequisitos.Listo || _revision.Prerrequisitos.HayEntornoCorriendo))
+            || EjecucionDesacoplada.EnCurso() is not null;
 
         if (!hayQueSeguirMirando)
         {
@@ -463,6 +465,13 @@ public partial class TyeServiceSelectorPagina : IDisposable
             return;
         }
 
+        // El botón ya está deshabilitado, pero la migración pudo arrancar entre el render y el clic.
+        if (EjecucionDesacoplada.EnCurso() is { } tarea)
+        {
+            Informar(EjecucionDesacoplada.MotivoParaNoLevantar(tarea), "estado-advertencia");
+            return;
+        }
+
         _ocupado = true;
         Informar(SinCompilar ? "Guardando la selección en el perfil y arrancando dev.ps1 run --no-build..." : "Guardando la selección en el perfil y arrancando dev.ps1 run...", "estado-neutro");
         StateHasChanged();
@@ -608,9 +617,18 @@ public partial class TyeServiceSelectorPagina : IDisposable
     /// Levantar con un faltante que hace fallar dev.ps1 run seguro (Python o PyYAML) no tiene sentido: se deshabilita
     /// hasta que la revisión lo vea resuelto. Controlar, Cancelar y Cerrar no dependen de eso.
     /// </summary>
-    private bool NoSePuedeLevantar => QueOfrece == Principal.Levantar && _revision?.Prerrequisitos.Bloqueante is not null;
+    private bool NoSePuedeLevantar => QueOfrece == Principal.Levantar
+        && (_revision?.Prerrequisitos.Bloqueante is not null || TareaEnCurso is not null);
 
-    private string AyudaDelPrincipal => NoSePuedeLevantar
+    /// <summary>
+    /// Acción de dev.ps1 (31, 30, adopt, restaurar) corriendo: escribe en la base y exige Tye detenido, así que Levantar
+    /// se deshabilita y su tooltip dice por qué. Se relee del disco: la tarea pudo lanzarse desde otra ventana.
+    /// </summary>
+    private EstadoDeEjecucion? TareaEnCurso => EjecucionDesacoplada.EnCurso();
+
+    private string AyudaDelPrincipal => QueOfrece == Principal.Levantar && TareaEnCurso is { } tarea
+        ? EjecucionDesacoplada.MotivoParaNoLevantar(tarea)
+        : NoSePuedeLevantar
         ? $"No se puede levantar: {_revision!.Prerrequisitos.Bloqueante!.Que} Resolvelo con el comando de abajo (Ejecutar ▶)."
         : QueOfrece switch
     {
