@@ -1,0 +1,25 @@
+﻿@*
+    Un valor elegible que se ve como texto (en negrita, con una flechita) y no como un combo: al hacer clic se abre la
+    lista debajo. Pensado para ir dentro de un botón del grupo ("Desde OperacionesComerciales ▾"), donde un <select>
+    toma el ancho y el aspecto de un campo. Un clic afuera o Escape la cierra.
+*@
+
+<span class="desplegable" @onkeydown="AlTeclear">
+    <a class="desplegable-valor" disabled="@Deshabilitado" @onclick="Alternar"
+            aria-haspopup="listbox" aria-expanded="@(_abierto ? "true" : "false")" title="@Titulo">
+        @TextoActual<span class="desplegable-flecha" aria-hidden="true">▾</span>
+    </a>
+    @if (_abierto)
+    {
+        @* Fondo invisible a pantalla completa: un clic afuera de la lista la cierra sin hacer nada más. *@
+        <span class="desplegable-fondo" @onclick="Cerrar"></span>
+        <span class="desplegable-lista" role="listbox">
+            @foreach (var (valor, texto) in Opciones)
+            {
+                var actual = valor;
+                <button type="button" role="option" aria-selected="@(actual == Valor ? "true" : "false")"
+                        class="@(actual == Valor ? "elegida" : null)" @onclick="() => Elegir(actual)">@texto</button>
+            }
+        </span>
+    }
+</span>

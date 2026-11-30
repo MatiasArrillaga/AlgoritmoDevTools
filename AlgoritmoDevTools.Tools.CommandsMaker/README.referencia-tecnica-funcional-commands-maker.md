@@ -1,5 +1,11 @@
 # Referencia técnica y funcional — Commands Maker
 
+> **Ahora se llama Migraciones (27/11/2026).** La pantalla suma actualizar (db 31) y crear (db 30) la base del perfil, que salieron de Perfiles. El Id `CommandsMaker` no cambió. Ver [Perfiles de desarrollo](../AlgoritmoDevTools.Tools.Perfiles/README.referencia-tecnica-funcional-perfiles-de-desarrollo.md#5-migraciones-antes-commands-maker).
+
+> **Ventana clásica retirada (27/11/2026).** La vista de Windows Forms y su implementación de `ITool` se eliminaron junto con `--clasico`; la herramienta vive sólo en su pantalla HTML.
+
+> **Cambio de modelo (27/11/2026).** Los comandos son ahora `./ef.ps1` (CLI nativa de EF) con la conexión Administration del perfil activo, y los dominios y contextos salen de `catalog.json`. Los cmdlets de PMC y el secreto Development que describe este documento quedaron como historia; el contrato vigente está en [Perfiles de desarrollo](../AlgoritmoDevTools.Tools.Perfiles/README.referencia-tecnica-funcional-perfiles-de-desarrollo.md#5-migraciones-antes-commands-maker).
+
 Arma los comandos de migraciones de EF Core para el dominio elegido y los deja en el portapapeles.
 
 Referencia general: [README.md](../README.md) · Interfaz: [interfaz HTML](../AlgoritmoDevTools.UI/README.referencia-tecnica-funcional-interfaz-html.md)
@@ -16,7 +22,7 @@ Genera los tres comandos —`add-migration`, `remove-migration` y `update-databa
 
 - Toma `Server` y `Database` del secreto `SoftCerealCore.Development.ConnectionString`.
 - Mantiene una lista local de dominios, **compartida con el Schema Change Detector**.
-- El nombre de la migración se puede editar, con o sin el dominio como prefijo.
+- El nombre de la migración ya no se edita: se arma al copiar como `[Dominio].MIG<yyyyMMdd-HHmmss>`. Los tres comandos son un grupo de íconos junto al combo de DbContext: + (add), database-up (update), tacho (remove).
 
 ## 3. Reglas en vigor
 
@@ -63,7 +69,6 @@ Lo comparte el Schema Change Detector: los dominios son los mismos.
 | Archivo | Rol |
 |---|---|
 | `AlgoritmoDevTools.UI/Paginas/CommandsMakerPagina.razor(.cs)` | Pantalla (interfaz HTML) |
-| `Views/CommandsMakerView.cs` | Pantalla de la ventana clásica, bajo `--clasico` |
 | `Services/GeneradorDeComandos.cs` | Arma los comandos y resuelve la cadena |
 | `Services/MenuContextualComandos.cs` | Alta y baja del grupo en el registro |
 | `AlgoritmoDevTools.Integrations.SoftCerealCore/DomainRepository.cs` | CRUD de dominios y registro de uso |

@@ -1,17 +1,15 @@
+﻿@* Referencia: AlgoritmoDevTools.Tools.Perfiles/README.referencia-tecnica-funcional-perfiles-de-desarrollo.md *@
 @using AlgoritmoDevTools.UI.Servicios
-@using AlgoritmoDevTools.Core.Infrastructure
-@using AlgoritmoDevTools.Integrations.SoftCerealCore
-@using AlgoritmoDevTools.Tools.CommandsMaker.Services
+@using AlgoritmoDevTools.Integrations.SoftCerealCore.Perfiles
 
 @*
-    Commands Maker: arma los comandos de migraciones de EF Core para el dominio elegido y los deja
-    en el portapapeles, listos para pegar en la consola del administrador de paquetes.
-
-    El dominio que se usa queda registrado como el último, y es el que el menú contextual del
-    explorador muestra arriba de todo.
+    Migraciones (antes Commands Maker): arma los comandos de EF (./ef.ps1) para el dominio y el contexto elegidos, con
+    la conexión Administration del perfil activo, y actualiza (dev.ps1 db 31) o crea (dev.ps1 db 30) la base del perfil.
 *@
 
-<TituloDePagina Texto="Commands Maker" Ayuda="Los comandos salen con la cadena de conexión actual y quedan en el portapapeles." />
+<TituloDePagina Texto="Migraciones" Ayuda="Los comandos usan ./ef.ps1 y se pegan en la consola parada en la raíz de AlgoritmoCore. Actualizar y crear la base corren dev.ps1 sobre el perfil activo." />
+
+@* El perfil, el servidor y la base se ven en la barra de estado; acá no se repiten. *@
 
 <p class="grupo">Dominio</p>
 
@@ -22,65 +20,112 @@
             <option value="@dominio">@dominio</option>
         }
     </select>
-    <button type="button" class="btn btn-secundario" title="Agrega un dominio nuevo a la lista."
-            @onclick="AlternarAgregarDominio">Agregar</button>
-    <button type="button" class="btn btn-secundario" title="Elimina el dominio seleccionado."
-            disabled="@string.IsNullOrWhiteSpace(_dominio)"
-            @onclick="AlternarEliminarDominio">Eliminar</button>
+    @if (ContextosDelDominio.Count() > 1)
+    {
+        <select class="campo" style="max-width:300px" value="@_contexto" @onchange="CambiarContexto"
+                title="El dominio tiene más de un contexto de migración.">
+            @foreach (var contexto in ContextosDelDominio)
+            {
+                <option value="@contexto.Contexto">@contexto.Contexto</option>
+            }
+        </select>
+    }
+    @* Copian el comando ./ef.ps1 del dominio y contexto elegidos, con la conexión del perfil activo. *@
+    <div class="grupo-iconos">
+        <button type="button" class="btn btn-icono" disabled="@(!HayPerfilUtilizable)" @onclick="CopiarAdd" aria-label="Copiar migrations add"
+                title="migrations add: copia ./ef.ps1 migrations add con el nombre [@_dominio].MIG más la fecha y hora.">@((MarkupString)IconosSvg.Nuevo)</button>
+        <button type="button" class="btn btn-icono" disabled="@(!HayPerfilUtilizable)" @onclick="CopiarUpdate" aria-label="Copiar database update"
+                title="database update: copia ./ef.ps1 database update. No reaprovisiona los permisos de las identidades scc_* (para eso, Actualizar).">@((MarkupString)IconosSvg.ActualizarBase)</button>
+        <button type="button" class="btn btn-icono" disabled="@(!HayPerfilUtilizable)" @onclick="CopiarRemove" aria-label="Copiar migrations remove"
+                title="migrations remove: copia ./ef.ps1 migrations remove (quita la última migración sin revertirla en la base).">@((MarkupString)IconosSvg.Eliminar)</button>
+    </div>
 </div>
 
-@if (_agregandoDominio)
+@* Sólo cuando falta: ef.ps1 usa la versión de dotnet-ef del manifiesto de AlgoritmoCore y no la restaura. *@
+@if (_efFaltante is { } versionFaltante)
 {
-    <div class="confirmacion">
-        <p>Nombre del dominio:</p>
-        <div class="fila">
-            <input class="campo" style="max-width:260px" @bind="_dominioNuevo" @bind:event="oninput"
-                   @onkeydown="TeclaEnDominioNuevo" />
-            <button type="button" class="btn btn-primario" @onclick="AgregarDominio">Agregar</button>
-            <button type="button" class="btn btn-secundario" @onclick="() => _agregandoDominio = false">Cancelar</button>
-        </div>
+    <div class="fila linea-estado estado-advertencia" style="margin-top:6px">
+        <span>Falta restaurar dotnet-ef @versionFaltante en tu checkout: sin eso, los comandos de ef.ps1 fallan.</span>
+        <button type="button" class="btn btn-secundario" disabled="@_restaurandoHerramientas" @onclick="RestaurarHerramientas"
+                title="Corre dotnet tool restore en la raíz de AlgoritmoCore: descarga las herramientas locales que pide .config/dotnet-tools.json.">
+            @if (_restaurandoHerramientas)
+            {
+                <span class="girando"></span>
+            }
+            dotnet tool restore
+        </button>
     </div>
 }
-
-@if (_eliminandoDominio)
+@if (Perfil is { IntegradaAdministration: false, Estado: EstadoDelPerfil.Configurado })
 {
-    <div class="confirmacion">
-        <p>¿Eliminar el dominio <b>@_dominio</b>?</p>
-        <div class="acciones">
-            <button type="button" class="btn btn-primario" @onclick="EliminarDominio">Eliminar</button>
-            <button type="button" class="btn btn-secundario" @onclick="() => _eliminandoDominio = false">Cancelar</button>
-        </div>
-    </div>
+    <p class="sub"><b>El perfil usa usuario y contraseña SQL: el comando copiado incluye la contraseña.</b></p>
 }
-
-<p class="grupo">Migración</p>
-
-<div class="fila" style="margin-top:0">
-    <input class="campo" style="max-width:420px" @bind="_nombreDeMigracion" @bind:event="oninput"
-           title="Nombre de la migración. Se sustituye en el comando add-migration." />
-</div>
-
-<label class="chk" title="Antepone el dominio entre corchetes al nombre de la migración.">
-    <input type="checkbox" checked="@_conPrefijoDeDominio" @onchange="CambiarPrefijo" />
-    <span>Incluir el dominio en el nombre de la migración</span>
-</label>
-
-<div class="acciones">
-    <button type="button" class="btn btn-primario" @onclick="CopiarAdd"
-            title="Copia el comando add-migration con el nombre y la cadena de conexión actuales.">
-        add-migration
-    </button>
-    <button type="button" class="btn btn-secundario" @onclick="CopiarRemove"
-            title="Copia el comando remove-migration -force.">
-        remove-migration
-    </button>
-    <button type="button" class="btn btn-secundario" @onclick="CopiarUpdate"
-            title="Copia update-database con la cadena de conexión del secreto Development.">
-        update-database
-    </button>
-</div>
 
 @if (!string.IsNullOrEmpty(_ultimoComando))
 {
     <pre class="salida">@_ultimoComando</pre>
+}
+
+<TituloDeGrupo Texto="@($"Base de datos del perfil{(HayPerfilUtilizable ? $": {Perfil!.Catalogo}" : string.Empty)}")"
+               Ayuda="Aplica las migraciones de tu checkout y vuelve a dar los permisos de cada dominio (dev.ps1 db 31). Escribe en SQL: antes detené Tye, las APIs y la UI. Sigue aunque cierres DevTools. Para crear una base desde cero o restaurar un backup, usá Perfiles." />
+
+@* Un solo grupo: el dominio elegido arriba, todos, o retomar el 31 que falló (sólo si falló y dev.ps1 acepta -FromDomain). *@
+<div class="fila" style="margin-top:0">
+    <span>Correr migración de:</span>
+    <div class="grupo-botones">
+        @* Su propio combo, independiente del dominio de los comandos de arriba. *@
+        <button type="button" disabled="@(!HayPerfilUtilizable || Ocupado)" @onclick="() => Pedir(AccionDeBase.Dominio)"
+                title="dev.ps1 db 31 -Domain @SoloCodigo: genera y aplica las migraciones de ese dominio y reaprovisiona las identidades.">Sólo
+        <Desplegable Opciones="OpcionesDeDominio(marcarDondeQuedo: false)" Valor="@SoloCodigo" ValorChanged="(string v) => _soloElegido = v"
+                     Deshabilitado="@(!HayPerfilUtilizable || Ocupado)" Titulo="Dominio a migrar." />
+        </button>
+        <button type="button" disabled="@(!HayPerfilUtilizable || Ocupado)" @onclick="() => Pedir(AccionDeBase.Todos)"
+                title="dev.ps1 db 31: lo de todos los días después de traer cambios de master.">Todos los dominios</button>
+        @* Propone el dominio donde quedó el último 31 (falló, se pausó o se frenó); el combo deja elegir otro. *@
+        <button type="button" disabled="@(!HayPerfilUtilizable || Ocupado || !AccionesDePerfil.SoportaRetomar())" @onclick="() => Retomar(DesdeCodigo)"
+                title="@TituloDeRetomar">Desde
+        <Desplegable Opciones="OpcionesDeDominio(marcarDondeQuedo: true)" Valor="@DesdeCodigo" ValorChanged="(string v) => _desdeElegido = v"
+                     Deshabilitado="@(!HayPerfilUtilizable || Ocupado || !AccionesDePerfil.SoportaRetomar())"
+                     Titulo="Dominio desde el que se migra hasta el final, en el orden del catálogo." />
+        </button>
+    </div>
+</div>
+
+@if (_confirmando is AccionDeBase.Dominio or AccionDeBase.Todos or AccionDeBase.Retomar)
+{
+    <div class="confirmacion">
+        <p>
+            ¿Actualizar <b>@Perfil?.Catalogo</b> en <b>@Perfil?.Servidor</b>@(_confirmando switch
+            {
+                AccionDeBase.Dominio => $" (sólo {NombreDe(SoloCodigo)}, {SoloCodigo})",
+                AccionDeBase.Retomar => $" desde {_desdeDominio} hasta el final",
+                _ => string.Empty
+            })?
+        </p>
+        @if (_confirmando == AccionDeBase.Dominio)
+        {
+            <p class="sub">Las migraciones son del dominio elegido, pero la preparación y los objetos finales SQL abarcan toda la base.</p>
+        }
+        <div class="acciones">
+            <button type="button" class="btn btn-primario" @onclick="Confirmar">Actualizar</button>
+            <button type="button" class="btn btn-secundario" @onclick="Cancelar">Cancelar</button>
+        </div>
+    </div>
+}
+
+@if (Tarea.EsDeMigraciones || Tarea.Estado?.Accion == TareaDePerfiles.AccionPreparar)
+{
+    <AvanceDeTarea />
+
+    <p class="grupo">
+        Salida de dev.ps1 @(Tarea.Corriendo ? "(en curso...)" : string.Empty)
+        <button type="button" class="btn btn-icono" @onclick="() => _mostrandoSalida = !_mostrandoSalida"
+                title="@(_mostrandoSalida ? "Ocultar la salida" : "Mostrar la salida")">
+            @((MarkupString)(_mostrandoSalida ? IconosSvg.Ocultar : IconosSvg.Mostrar))
+        </button>
+    </p>
+    @if (_mostrandoSalida)
+    {
+        <pre class="salida" style="min-height:200px; flex-shrink:0">@Tarea.Texto@_verificacion</pre>
+    }
 }

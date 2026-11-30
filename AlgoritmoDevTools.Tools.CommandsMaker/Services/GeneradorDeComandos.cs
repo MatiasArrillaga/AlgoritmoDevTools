@@ -1,59 +1,39 @@
-﻿using AlgoritmoDevTools.Integrations.SoftCerealCore;
+﻿using AlgoritmoDevTools.Integrations.SoftCerealCore.Perfiles;
 
 namespace AlgoritmoDevTools.Tools.CommandsMaker.Services;
 
 /// <summary>
-/// Arma los comandos de migración que se pegan en la Package Manager Console.
-///
-/// Estaba adentro de <c>CommandsMakerView</c> como constantes privadas. Se sacó acá porque ahora
-/// hay dos consumidores —la pantalla y el menú contextual del explorador— y porque así se puede
-/// verificar lo que genera sin instanciar un UserControl.
+/// Arma los comandos de migración con la CLI nativa de EF a través de <c>./ef.ps1</c>, para pegarlos en la
+/// Package Manager Console o en cualquier PowerShell parado en la raíz de AlgoritmoCore.
 /// </summary>
+/// <remarks>Referencia: AlgoritmoDevTools.Tools.Perfiles/README.referencia-tecnica-funcional-perfiles-de-desarrollo.md.</remarks>
 public static class GeneradorDeComandos
 {
-    private const string DOMINIO_TOKEN = "*DOMINIO*";
-    private const string MIGRATION_NAME = "*MIGRATION_NAME*";
-    private const string CONNECTION_STRING = "*CONNECTION_STRING*";
+    public const string SinPerfilActivo =
+        "No hay perfil activo con conexión Administration: elegí o creá uno en Perfiles.";
 
-    private const string PROJECT = "Algoritmo." + DOMINIO_TOKEN + ".Infrastructure";
+    public static string AddMigration(string dominio, string nombreDeMigracion) =>
+        AddMigration(ContextoBase(dominio), nombreDeMigracion, CadenaDelPerfilActivo());
 
-    /// <summary>
-    /// Cola fija de la connection string, compartida por los tres comandos. Encrypt y
-    /// TrustServerCertificate son obligatorios: Microsoft.Data.SqlClient cifra la conexión por
-    /// defecto y el SQL de desarrollo usa un certificado autofirmado, así que sin ellos el
-    /// comando falla con "The certificate chain was issued by an authority that is not trusted".
-    /// </summary>
-    private const string CONNECTION_SUFFIX =
-        "Integrated Security = true; MultipleActiveResultSets=True;Encrypt=True;TrustServerCertificate=True;";
+    public static string RemoveMigration(string dominio) => RemoveMigration(ContextoBase(dominio), CadenaDelPerfilActivo());
 
-    // CS usada por PM Console: Server y Database del secreto Development + Integrated Security (Windows user con permisos SA).
-    private const string FALLBACK_CONNECTION_STRING =
-        "Server=localhost,1433;Database=Algoritmo;" + CONNECTION_SUFFIX;
+    public static string UpdateDatabase(string dominio) => UpdateDatabase(ContextoBase(dominio), CadenaDelPerfilActivo());
 
-    private const string COMMON_COMMAND = "-Context " + DOMINIO_TOKEN + "DbContext -Project " + PROJECT + " -StartupProject " + PROJECT;
-    private const string ARGS = " -Args '--Connection \"" + CONNECTION_STRING + "\"'";
+    public static string AddMigration(ContextoDeMigracion contexto, string nombreDeMigracion, string cadena) =>
+        $"./ef.ps1 migrations add {Literal(nombreDeMigracion)} {Comunes(contexto)} '--' --Connection {Literal(cadena)}";
 
-    private const string AddMigrationTemplate = "add-migration " + MIGRATION_NAME + " " + COMMON_COMMAND + ARGS;
-    private const string RmvMigrationTemplate = "remove-migration -force " + COMMON_COMMAND + ARGS;
+    // Sin --force: el remove oficial no revierte una migración ya aplicada en la base.
+    public static string RemoveMigration(ContextoDeMigracion contexto, string cadena) =>
+        $"./ef.ps1 migrations remove {Comunes(contexto)} '--' --Connection {Literal(cadena)}";
 
-    // update-database manda la cadena DOS veces a propósito y no es redundante: la de -Args la lee
-    // AlgoritmoMetadataExplorer para armar el inventario en tiempo de diseño, y la de -Connection la
-    // necesita EF para abrir la conexión real, porque el factory arma el contexto con UseSqlServer()
-    // sin cadena. Sacar cualquiera de las dos rompe el comando.
-    private const string UpdateDbTemplate = "update-database " + COMMON_COMMAND + " -Connection \"" + CONNECTION_STRING + "\"" + ARGS;
-
-    public static string AddMigration(string dominio, string nombreDeMigracion)
-        => Armar(AddMigrationTemplate.Replace(MIGRATION_NAME, nombreDeMigracion), dominio);
-
-    public static string RemoveMigration(string dominio) => Armar(RmvMigrationTemplate, dominio);
-
-    public static string UpdateDatabase(string dominio) => Armar(UpdateDbTemplate, dominio);
+    // La cadena va dos veces: --connection la usa EF para abrir la base y --Connection, después del
+    // separador, la lee la fábrica del contexto. El separador va entre comillas o PowerShell se lo come.
+    public static string UpdateDatabase(ContextoDeMigracion contexto, string cadena) =>
+        $"./ef.ps1 database update {Comunes(contexto)} --connection {Literal(cadena)} '--' --Connection {Literal(cadena)}";
 
     /// <summary>
-    /// Nombre sugerido para una migración nueva: <c>[Dominio].MIG20261001-143052</c>.
-    ///
-    /// Lleva la marca temporal y no un texto fijo para que dos migraciones seguidas no choquen y
-    /// para que la carpeta quede ordenada por nombre en el mismo orden en que se crearon.
+    /// Nombre sugerido para una migración nueva: <c>[Dominio].MIG20261001-143052</c>. La marca temporal evita
+    /// choques y deja la carpeta ordenada por creación.
     /// </summary>
     public static string NombreDeMigracionSugerido(string dominio, bool conPrefijoDeDominio = true)
     {
@@ -61,25 +41,21 @@ public static class GeneradorDeComandos
         return prefijo + "MIG" + DateTime.Now.ToString("yyyyMMdd-HHmmss");
     }
 
-    /// <summary>
-    /// Toma Server y Database del secreto Development. La autenticación se fuerza a Integrated
-    /// Security porque PM Console corre con el user de Windows (que tiene SA en dev).
-    /// </summary>
-    public static string ResolveConnectionString()
-    {
-        var dev = SecretService.Shared.GetConnectionString(Constantes.SecretKeys.Development);
-        if (string.IsNullOrEmpty(dev)) return FALLBACK_CONNECTION_STRING;
+    /// <summary>Contexto principal del dominio según el catálogo; si el checkout no lo tiene, el nombre por convención.</summary>
+    public static ContextoDeMigracion ContextoBase(string dominio) =>
+        PerfilesService.Shared.Catalogo()?.Migraciones()
+            .FirstOrDefault(m => m.Dominio.Equals(dominio, StringComparison.OrdinalIgnoreCase))
+        ?? new ContextoDeMigracion(dominio, dominio, $"{dominio}DbContext",
+            $"./Microservicios/{dominio}/Algoritmo.{dominio}.Infrastructure", false, 0);
 
-        var parts = ConnectionStringParser.Parse(dev);
-        var server = parts.GetValueOrDefault("Server");
-        var database = parts.GetValueOrDefault("Database");
-        if (string.IsNullOrEmpty(server) || string.IsNullOrEmpty(database)) return FALLBACK_CONNECTION_STRING;
+    /// <summary>Cadena Administration del perfil activo con MARS. Tira si no hay perfil utilizable.</summary>
+    public static string CadenaDelPerfilActivo() =>
+        PerfilesService.Shared.CadenaParaMigraciones() ?? throw new InvalidOperationException(SinPerfilActivo);
 
-        return $"Server={server};Database={database};" + CONNECTION_SUFFIX;
-    }
+    private static string Comunes(ContextoDeMigracion contexto) =>
+        $"--context {contexto.Contexto} --project {Literal(contexto.ProyectoInfraestructura)} " +
+        $"--startup-project {Literal(contexto.ProyectoInfraestructura)}";
 
-    private static string Armar(string plantilla, string dominio)
-        => plantilla
-            .Replace(CONNECTION_STRING, ResolveConnectionString())
-            .Replace(DOMINIO_TOKEN, dominio);
+    // Comillas simples de PowerShell: nada se interpola y la única secuencia especial es '' para una comilla.
+    private static string Literal(string valor) => $"'{valor.Replace("'", "''")}'";
 }
