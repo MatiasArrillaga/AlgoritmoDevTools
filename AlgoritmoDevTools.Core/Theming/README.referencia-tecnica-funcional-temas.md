@@ -1,5 +1,7 @@
 ﻿# Referencia técnica y funcional — Temas de la interfaz
 
+> **Ventana clásica retirada (27/11/2026).** `MainForm` y las vistas de Windows Forms ya no existen: lo que este documento dice de ellas queda como historia. El tema sigue aplicándose a la interfaz HTML, al widget, a la barra y a los diálogos de Windows (`ServicioDeTemas.AplicarA`, `MenuDelTema`).
+
 Documento del sistema de temas de Algoritmo DevTools: los cuatro temas que ofrece Configuraciones, cómo se aplican a toda la aplicación y qué hay que saber para extenderlo.
 
 Implementado el 09/10/2026. Reemplaza el aspecto por defecto de WinForms —relieves 3D, grises de sistema, azul de selección de Windows— por una estética plana con un color de acento elegible.

@@ -1,5 +1,7 @@
 # Referencia técnica y funcional — Convertidor a Markdown
 
+> **Ventana clásica retirada (27/11/2026).** La vista de Windows Forms y su implementación de `ITool` se eliminaron junto con `--clasico`; la herramienta vive sólo en su pantalla HTML.
+
 Convierte ERS, relevamientos y planes a Markdown, para pasárselos a un asistente sin gastar contexto de más.
 
 Referencia general: [README.md](../README.md) · Interfaz: [interfaz HTML](../AlgoritmoDevTools.UI/README.referencia-tecnica-funcional-interfaz-html.md)
@@ -86,7 +88,6 @@ Se busca en este orden: al lado del `.exe` —así se puede repartir el Shell co
 | Archivo | Rol |
 |---|---|
 | `AlgoritmoDevTools.UI/Paginas/MarkdownConverterPagina.razor(.cs)` | Pantalla (interfaz HTML) |
-| `Views/MarkdownConverterView.cs` | Pantalla de la ventana clásica, bajo `--clasico` |
 | `Services/DocumentConverter.cs` | Conversión y limpieza |
 | `Services/PandocRunner.cs` | Ubicación e invocación de pandoc |
 | `Services/MenuContextual.cs` | Alta y baja en el registro |

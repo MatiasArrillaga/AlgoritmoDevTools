@@ -1,5 +1,7 @@
 # Referencia técnica y funcional — Schema Change Detector
 
+> **Ventana clásica retirada (27/11/2026).** La vista de Windows Forms y su implementación de `ITool` se eliminaron junto con `--clasico`; la herramienta vive sólo en su pantalla HTML.
+
 Contesta una sola pregunta: *¿los commits que acabo de traer de master exigen correr migraciones?*
 
 Referencia general: [README.md](../README.md) · Interfaz: [interfaz HTML](../AlgoritmoDevTools.UI/README.referencia-tecnica-funcional-interfaz-html.md)
@@ -61,7 +63,6 @@ Que la clave sea la ruta importa ahora que la carpeta de repositorios es configu
 | Archivo | Rol |
 |---|---|
 | `AlgoritmoDevTools.UI/Paginas/ModelDriftCheckerPagina.razor(.cs)` | Pantalla (interfaz HTML) |
-| `Views/ModelDriftCheckerView.cs` | Pantalla de la ventana clásica, bajo `--clasico` |
 | `Services/SchemaChangeDetector.cs` | Diff, clasificación y lectura de HEAD |
 | `Services/ChangeClassification.cs` | Severidades y resultado |
 | `Services/BaselineRepository.cs` | Persistencia del baseline |
