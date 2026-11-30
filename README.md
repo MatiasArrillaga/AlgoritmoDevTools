@@ -1,6 +1,6 @@
 ﻿# AlgoritmoDevTools
 
-Suite de utilidades para el desarrollo diario sobre **SoftCerealCore** / **AlgoritmoCore**. Un único `.exe` que hospeda varias herramientas, comparte servicios comunes —SQLite local, user-secrets, conexiones guardadas— y se distribuye sin instalador.
+Suite de utilidades para el desarrollo diario sobre **SoftCerealCore** / **AlgoritmoCore**. Un único `.exe` que hospeda varias herramientas, comparte servicios comunes —SQLite local, perfiles de desarrollo de AlgoritmoCore, conexiones guardadas— y se distribuye sin instalador.
 
 La interfaz se dibuja en HTML con **Blazor Hybrid**, dentro de la misma aplicación de escritorio.
 
@@ -37,7 +37,6 @@ Queda **un solo archivo**, `DevTools.exe`, en `AlgoritmoDevTools.Shell/bin/Relea
 | Comando | Qué abre |
 |---|---|
 | sin argumentos | La ventana con la interfaz HTML |
-| `--clasico` | La ventana de Windows Forms, mientras dure la transición |
 | `--widget` | El widget de bandeja, sin ventana principal |
 | verbos del menú contextual | Ejecuta la acción y sale, sin abrir nada |
 
@@ -47,8 +46,8 @@ Cada una tiene su documento de referencia, con sus reglas, sus decisiones y sus 
 
 | Herramienta | Qué hace | Documento |
 |---|---|---|
-| **Commands Maker** | Comandos de migraciones de EF Core por dominio | [referencia](AlgoritmoDevTools.Tools.CommandsMaker/README.referencia-tecnica-funcional-commands-maker.md) |
-| **Secrets Manager** | User-secrets y conexiones guardadas | [referencia](AlgoritmoDevTools.Tools.SecretsManager/README.referencia-tecnica-funcional-secrets-manager.md) |
+| **Migraciones** (antes Commands Maker) | Comandos `./ef.ps1` por dominio y contexto con el perfil activo, y actualizar (db 31) o crear (db 30) la base del perfil | [referencia](AlgoritmoDevTools.Tools.CommandsMaker/README.referencia-tecnica-funcional-commands-maker.md) |
+| **Perfiles de desarrollo** | Perfiles SQL de `dev.ps1`: elegir, crear, verificar, adoptar, crear o actualizar la base | [referencia](AlgoritmoDevTools.Tools.Perfiles/README.referencia-tecnica-funcional-perfiles-de-desarrollo.md) |
 | **Schema Change Detector** | Si los commits traídos exigen migraciones | [referencia](AlgoritmoDevTools.Tools.ModelDriftChecker/README.referencia-tecnica-funcional-schema-change-detector.md) |
 | **Selector de Servicios (Tye)** | Qué microservicios levanta el entorno local | [referencia](AlgoritmoDevTools.Tools.TyeServiceSelector/README.referencia-tecnica-funcional-selector-de-servicios.md) |
 | **Convertidor a Markdown** | Documentos a Markdown para pasarle a un asistente | [referencia](AlgoritmoDevTools.Tools.MarkdownConverter/README.referencia-tecnica-funcional-convertidor-markdown.md) |
@@ -65,7 +64,7 @@ Transversales:
 ```
 AlgoritmoDevTools/
 ├── AlgoritmoDevTools.Core/                     Abstracciones y servicios comunes
-│   ├── Abstractions/                           ITool, IToolStorage
+│   ├── Abstractions/                           IToolStorage
 │   ├── Infrastructure/                         ToolStorage, ProcessRunner, Configuracion, RutasDeTrabajo
 │   ├── Theming/                                Los cuatro temas y su aplicador
 │   └── UI/                                     InputDialog, IconLoader
@@ -86,21 +85,20 @@ AlgoritmoDevTools/
 │
 ├── AlgoritmoDevTools.Shell/                    La aplicación de escritorio
 │   ├── MainFormBlazor.cs                       Ventana que hospeda la interfaz HTML
-│   ├── MainForm.cs                             Ventana clásica, bajo --clasico
 │   ├── ZonaDeArrastre.cs                       Franja para soltar archivos
 │   ├── DialogosDelSistema.cs                   Diálogos de Windows
 │   └── Program.cs                              Arranque y verbos
 │
-└── AlgoritmoDevTools.Tools.*/                  Una por herramienta: servicios y vista clásica
+└── AlgoritmoDevTools.Tools.*/                  Una por herramienta: sus servicios (la pantalla vive en UI/Paginas)
 ```
 
 ## Servicios compartidos
 
-### `SecretService.Shared`
+### `PerfilesService.Shared`
 
-Singleton. Lee los secretos **una sola vez al arrancar** y avisa por el evento `SecretsChanged`; quien los necesite escucha ese evento en lugar de volver a pedirlos.
+Singleton. Dice con qué perfil de desarrollo de AlgoritmoCore se trabaja (`Dev/Config/current` y `Dev/Config/profiles/<perfil>/`) leyendo archivos, sin procesos, y avisa con el evento `Cambio` cuando el perfil cambia, también desde una consola. Reemplazó a `SecretService`: los `dotnet user-secrets` ya no participan en el desarrollo.
 
-La lectura tarda unos 2,2 segundos porque levanta el CLI de `dotnet`. **No la dispares de nuevo**: dos lecturas simultáneas contra el mismo archivo se bloquean entre sí.
+**Leer en C#, mutar delegando:** todo lo que escribe perfiles, SQL o Tye pasa por `dev.ps1` (`PerfilesService.Shared.Acciones`). DevTools no reimplementa locks, permisos ni aprovisionamiento. Ver [la referencia de Perfiles](AlgoritmoDevTools.Tools.Perfiles/README.referencia-tecnica-funcional-perfiles-de-desarrollo.md).
 
 ### `ToolStorage(toolId)`
 
@@ -109,9 +107,9 @@ Resuelve a `%LOCALAPPDATA%/AlgoritmoDevTools/{toolId}/data.db`. Cada herramienta
 | Clave | Quién la usa |
 |---|---|
 | `CommandsMaker` | Commands Maker y Schema Change Detector (dominios) |
-| `Shared` | Secrets Manager (conexiones), también el menú contextual |
+| `Shared` | Conexiones guardadas: el Disk Cleaner y el alta de perfiles las leen |
 | `ModelDriftChecker` | Sólo el detector (baselines) |
-| `TyeServiceSelector` | Sólo el selector (perfiles) |
+| `TyeServiceSelector` | Sin uso desde 27/11/2026: los perfiles de servicios se retiraron (la selección vive en el perfil de desarrollo) |
 
 **La clave es lo que aísla los datos: cambiarla deja a la herramienta sin su historial.**
 
@@ -269,17 +267,7 @@ Si la herramienta necesita algo configurable, una entrada más en `Configuracion
 
 Si la herramienta deja algo en el menú contextual del explorador, una entrada más en `MenusContextuales.Todos`. **La pantalla de la herramienta no lleva botones para eso**: prender y apagar los menús se hace desde Configuraciones, en un solo lugar. Lo que sí queda en la pantalla es volver a escribir el menú cuando cambia el dato que lo alimenta —un `Sincronizar` después de cada alta o baja—, porque el menú es estático y si no sigue mostrando lo viejo.
 
-## 5. Si además va en la ventana clásica
-
-Mientras exista `--clasico`, una herramienta puede tener su vista de Windows Forms: una clase que implemente `ITool` y un `UserControl`. En ese caso:
-
-- Los colores **no se escriben**: el tema los aplica solo. Lo único que se declara es el rol de los controles que se salen de lo común, con la propiedad `Tag` del diseñador: `primario`, `lateral`, `sutil`, `separador`.
-- Los colores de estado salen de `ColoresDeEstado`, nunca de `Color.Firebrick` y compañía.
-- Registrarla en `Program.CrearHerramientas()` y en el `.csproj` del Shell.
-
-Para una herramienta nueva conviene hacer sólo la pantalla HTML.
-
-## 6. Lo que no puede hacer la interfaz HTML
+## 5. Lo que no puede hacer la interfaz HTML
 
 Vale la pena saberlo antes de diseñar la pantalla:
 
@@ -293,7 +281,7 @@ El patrón es siempre el mismo: una interfaz en `AlgoritmoDevTools.UI/Servicios/
 
 > **Un diálogo de Windows no se abre en el acto: hay que esperarlo.** Los tres métodos de `IDialogosDelSistema` devuelven `Task` y van con `await`. No es por rendimiento. Un diálogo modal corre su propio bucle de mensajes, y abrirlo mientras el visor está entregando el clic es volver a entrar en el navegador mientras trabaja: WebView2 **aborta el proceso entero**, sin excepción, sin mensaje y sin nada que se pueda atrapar. La ventana desaparece y listo. `DialogosDelSistema.Diferir` lo deja para el siguiente ciclo del bucle, ya fuera del aviso.
 
-## 7. Documentarla
+## 6. Documentarla
 
 Una herramienta nueva deja su documento en su propia carpeta:
 
@@ -335,7 +323,7 @@ Los avisos tienen dos canales y ninguno es un renglón en la pantalla: la **barr
 
 ## Widget de bandeja
 
-El **mismo ejecutable** con `--widget`, sin ventana principal. Deja en la bandeja contra qué servidor y base apunta el proyecto, y a mano lo más usado: restaurar secretos, elegir base, los tres comandos de migración del dominio elegido.
+El **mismo ejecutable** con `--widget`, sin ventana principal. Deja en la bandeja contra qué servidor y base apunta el proyecto, y a mano lo más usado: elegir el perfil de desarrollo, los tres comandos de migración del dominio elegido.
 
 No es un proyecto aparte: es una rama del arranque, así que comparte binario y código. Instancia única por `Mutex`. El estado se relee al abrir el menú y tras cada acción, **nunca por sondeo**.
 

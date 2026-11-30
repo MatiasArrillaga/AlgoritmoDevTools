@@ -1,0 +1,382 @@
+﻿@* Referencia: AlgoritmoDevTools.Tools.Perfiles/README.referencia-tecnica-funcional-perfiles-de-desarrollo.md *@
+@using AlgoritmoDevTools.UI.Servicios
+@using AlgoritmoDevTools.Core.Infrastructure
+@using AlgoritmoDevTools.Integrations.SoftCerealCore.Perfiles
+
+@*
+    Perfiles de desarrollo: elige con qué base trabaja AlgoritmoCore y ejecuta sobre ella los comandos de dev.ps1.
+    Todo lo que escribe perfiles o SQL lo hace dev.ps1; esta pantalla sólo lee archivos y muestra la salida.
+*@
+
+<TituloDePagina Texto="Perfiles de desarrollo" Ayuda="Un perfil dice contra qué servidor y base trabaja AlgoritmoCore. Vive en AlgoritmoCore/Dev/Config y cada acción ejecuta dev.ps1." />
+
+@if (!_perfiles.Disponible)
+{
+    <p class="linea-estado estado-advertencia">@_perfiles.Resumen()</p>
+    <p class="sub">
+        DevTools lee los perfiles de <span class="mono">@RutasDeTrabajo.AlgoritmoCore</span>, y ese checkout no tiene
+        <span class="mono">Dev/dev.ps1</span> ni <span class="mono">Dev/Config/DevelopmentProfile.psm1</span>: está en una rama anterior al
+        modelo de perfiles de desarrollo (aislamiento SQL por dominio, en master desde el 27/11/2026).
+    </p>
+    <p class="sub">
+        Para usar esta herramienta, llevá ese checkout a una rama que incluya master, o apuntá
+        <b>Configuraciones → Repositorios</b> a una carpeta cuyo <span class="mono">AlgoritmoCore</span> sí lo tenga.
+        Mientras tanto, Commands Maker y el Selector de Tye tampoco pueden trabajar con perfiles.
+    </p>
+}
+else
+{
+    <p class="grupo">Perfil en uso</p>
+
+    @if (_lista.Count == 0)
+    {
+        <p class="sub">Todavía no hay perfiles: creá el primero eligiendo una conexión y una base.</p>
+    }
+    else
+    {
+        <div class="fila" style="margin-top:0">
+            <select class="campo" style="max-width:560px" value="@(Activo?.Nombre ?? string.Empty)" disabled="@Ocupado" @onchange="CambiarPerfil"
+                    title="Elegir un perfil lo pone en uso (dev.ps1 use). No toca la base.">
+                @if (Activo is null)
+                {
+                    <option value="">Elegí un perfil...</option>
+                }
+                @foreach (var perfil in _lista)
+                {
+                    <option value="@perfil.Nombre" disabled="@(perfil.Estado != EstadoDelPerfil.Configurado)">
+                        @perfil.Nombre — @perfil.Servidor · @perfil.Catalogo · @Estado(perfil)
+                    </option>
+                }
+            </select>
+            <div class="grupo-iconos">
+            <button type="button" class="btn btn-icono" disabled="@(Ocupado || Activo is not { Estado: EstadoDelPerfil.Configurado })" aria-label="Verificar perfil"
+                    title="Verificar: prueba la conexión de Administration y de cada identidad del perfil (dev.ps1 db verify)." @onclick="() => Verificar(Activo!.Nombre)">@((MarkupString)IconosSvg.Verificar)</button>
+            <button type="button" class="btn btn-icono" disabled="@Ocupado" @onclick="AlternarAlta" aria-label="Nuevo perfil"
+                    title="Nuevo perfil: elegí una conexión guardada y una base del servidor.">@((MarkupString)IconosSvg.Nuevo)</button>
+            <button type="button" class="btn btn-icono" disabled="@(Ocupado || _lista.Count == 0)" @onclick="AlternarEliminar" aria-label="Eliminar perfil"
+                    title="Eliminar perfil: borra la configuración local de un perfil. La base y los usuarios SQL quedan.">@((MarkupString)IconosSvg.Eliminar)</button>
+            </div>
+        </div>
+        @if (Activo is { } enUso)
+        {
+            <p class="linea-estado @(enUso.Aprovisionado ? "estado-exito" : "estado-advertencia")">@DescribirEnUso(enUso)</p>
+        }
+    }
+
+    @if (_mostrandoEliminar)
+    {
+        <table class="grilla-disco" style="margin-top:12px">
+            <thead>
+                <tr><th>Perfil</th><th>Servidor</th><th>Catálogo</th><th>Estado</th><th></th></tr>
+            </thead>
+            <tbody>
+                @foreach (var perfil in _lista)
+                {
+                    <tr class="@(perfil.Activo ? "elegida" : null)">
+                        <td><b>@perfil.Nombre</b>@(perfil.Activo ? " (en uso)" : string.Empty)</td>
+                        <td class="mono">@perfil.Servidor</td>
+                        <td class="mono">@perfil.Catalogo</td>
+                        <td>@Estado(perfil)</td>
+                        <td>
+                            <div class="grupo-iconos">
+                            <button type="button" class="btn btn-icono" disabled="@(Ocupado || (perfil.Activo && !Reemplazos.Any()))" aria-label="Eliminar @perfil.Nombre"
+                                    title="Eliminar @perfil.Nombre" @onclick="() => Pedir(AccionConSql.Eliminar, perfil.Nombre)">@((MarkupString)IconosSvg.Eliminar)</button>
+                            </div>
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+        @if (_confirmando == AccionConSql.Eliminar)
+        {
+            <div class="confirmacion">
+                <p>¿Eliminar la configuración local del perfil <b>@_perfilAEliminar</b>? La base, los usuarios SQL y los volúmenes se conservan.</p>
+                @if (EliminaElActivo)
+                {
+                    @* dev.ps1 no borra el perfil activo: primero se pone otro en uso y después se borra. *@
+                    <p class="sub">Es el perfil en uso: queda en uso <b>@_reemplazo</b>, el siguiente de la lista.</p>
+                }
+                <div class="acciones">
+                    <button type="button" class="btn btn-primario" @onclick="Confirmar">Eliminar</button>
+                    <button type="button" class="btn btn-secundario" @onclick="() => _confirmando = AccionConSql.Ninguna">Cancelar</button>
+                </div>
+            </div>
+        }
+    }
+
+    @* Una base nueva o restaurada siempre termina con su perfil creado, preparado y verificado: por eso abren el alta,
+       que se dibuja justo debajo de estos botones. *@
+    <TituloDeGrupo Texto="Base de datos nueva"
+                   Ayuda="Crear una base desde cero (dev.ps1 db 30) o restaurar un backup. En los dos casos se crea su perfil, se prepara la base para el perfil y se verifica." />
+
+    <div class="fila" style="margin-top:0">
+        <div class="grupo-botones">
+            <button type="button" disabled="@Ocupado" @onclick="() => AbrirAltaEn(OpcionBaseNueva)"
+                    title="Crea un catálogo nuevo con todas las migraciones y los usuarios por dominio (dev.ps1 db 30), y su perfil. Borra y regenera las migraciones del checkout.">Crear desde cero</button>
+            <button type="button" disabled="@Ocupado" @onclick="() => AbrirAltaEn(OpcionRestaurar)"
+                    title="Restaura un .bak (SIMPLE, logs achicados y ajustes de desarrollo), crea su perfil y prepara la base (dev.ps1 db adopt).">Restaurar backup</button>
+        </div>
+    </div>
+
+    @* Mismo circuito que el Secrets Manager de la versión anterior: conexión guardada, base del servidor y crear. *@
+    @if (MostrandoAlta)
+    {
+    <div class="confirmacion">
+    <p><b>@(_restaurar ? "Restaurar un backup" : _baseNueva ? "Crear una base desde cero" : "Nuevo perfil")</b></p>
+    @* Las conexiones van primero. Se despliegan con el botón de al lado del combo de bases, solas si todavía no hay
+       una elegida, y siempre al crear desde cero o restaurar, donde lo que se elige es el motor. *@
+    @if (MostrandoConexiones)
+    {
+    <p class="grupo">Conexiones guardadas</p>
+
+    <div class="fila" style="margin-top:0">
+        <select class="campo" style="max-width:360px" value="@_conexionElegidaId" @onchange="CambiarConexion">
+            <option value="0">(ninguna)</option>
+            @foreach (var conexion in _conexiones)
+            {
+                <option value="@conexion.Id">@conexion.ToString()</option>
+            }
+        </select>
+        <div class="grupo-iconos">
+        <button type="button" class="btn btn-icono" @onclick="NuevaConexion" aria-label="Nueva conexión" title="Nueva conexión">@((MarkupString)IconosSvg.Nuevo)</button>
+        <button type="button" class="btn btn-icono" disabled="@(ConexionActual() is null)" @onclick="ModificarConexion" aria-label="Modificar conexión" title="Modificar conexión">@((MarkupString)IconosSvg.Modificar)</button>
+        <button type="button" class="btn btn-icono" disabled="@(ConexionActual() is null)" @onclick="AlternarEliminarConexion" aria-label="Eliminar conexión" title="Eliminar conexión">@((MarkupString)IconosSvg.Eliminar)</button>
+        </div>
+    </div>
+
+    @if (_editando is not null)
+    {
+        <div class="confirmacion">
+            <p><b>@(_editandoId == 0 ? "Nueva conexión" : "Editar conexión")</b></p>
+
+            <label class="chk">
+                <input type="checkbox" checked="@_editando.UseIntegratedSecurity"
+                       @onchange="e => _editando.UseIntegratedSecurity = e.Value is true" />
+                <span>Autenticación Windows (Integrated Security)</span>
+            </label>
+
+            <div class="fila">
+                <input class="campo" style="max-width:240px" placeholder="Servidor" @bind="_editando.Server" @bind:event="oninput" />
+                @if (!_editando.UseIntegratedSecurity)
+                {
+                    <input class="campo" style="max-width:180px" placeholder="Usuario" @bind="_editando.User" @bind:event="oninput" />
+                    <input class="campo" style="max-width:180px" type="password" placeholder="Contraseña" @bind="_editando.Password" @bind:event="oninput" />
+                }
+            </div>
+
+            <div class="acciones">
+                <button type="button" class="btn btn-primario" @onclick="GuardarConexion">Guardar</button>
+                <button type="button" class="btn btn-secundario" disabled="@_probando" @onclick="ProbarConexion">Probar conexión</button>
+                <button type="button" class="btn btn-secundario" @onclick="() => _editando = null">Cancelar</button>
+            </div>
+
+            @if (!string.IsNullOrEmpty(_estadoPrueba))
+            {
+                <p class="linea-estado @_claseEstadoPrueba">@_estadoPrueba</p>
+            }
+        </div>
+    }
+
+    @if (_eliminandoConexion && ConexionActual() is { } aEliminar)
+    {
+        <div class="confirmacion">
+            <p>¿Eliminar la conexión <b>@aEliminar.ToString()</b>? Los perfiles creados con ella no se tocan.</p>
+            <div class="acciones">
+                <button type="button" class="btn btn-primario" @onclick="EliminarConexion">Eliminar</button>
+                <button type="button" class="btn btn-secundario" @onclick="() => _eliminandoConexion = false">Cancelar</button>
+            </div>
+        </div>
+    }
+    }
+    @if (_restaurar || _baseNueva)
+    {
+        @* La base todavía no está en el servidor: lo que se elige es el motor, con las conexiones guardadas de arriba. *@
+        @if (_baseNueva)
+        {
+            <p class="grupo">Base nueva</p>
+            <div class="fila" style="margin-top:0">
+                <input class="campo" style="max-width:300px" placeholder="Nombre de la base nueva" @bind="_nombreBaseNueva" @bind:event="oninput" />
+            </div>
+        }
+    }
+    else
+    {
+    <p class="grupo">Base de datos</p>
+
+    <div class="fila" style="margin-top:0">
+        <select class="campo" style="max-width:300px" value="@_baseElegida" disabled="@(!_basesHabilitadas)" @onchange="CambiarBase">
+            @if (ConexionActual() is null)
+            {
+                <option value="">Elegí una conexión...</option>
+            }
+            @if (_cargandoBases)
+            {
+                <option value="">Cargando...</option>
+            }
+            @foreach (var baseDeDatos in _bases)
+            {
+                <option value="@baseDeDatos">@baseDeDatos</option>
+            }
+        </select>
+        <div class="grupo-iconos">
+        <button type="button" class="btn btn-icono" @onclick="AlternarConexiones" aria-label="Conexiones guardadas"
+                title="@(ConexionActual() is { } enUso ? $"Servidor: {enUso}. Elegir o administrar las conexiones guardadas." : "Elegir o administrar las conexiones guardadas.")">@((MarkupString)IconosSvg.Conexiones)</button>
+        </div>
+    </div>
+    }
+    @if (_restaurar)
+    {
+        @* Restaurar un .bak: el archivo lo lee el servicio de SQL Server, así que la ruta es la del equipo del servidor. *@
+        <div class="fila">
+            <input class="campo" style="max-width:420px" placeholder="Archivo .bak" @bind="_rutaDelBackup" @bind:event="oninput" disabled="@RestaurandoAhora"
+                   title="Ruta del backup en el equipo de SQL Server. El servicio de SQL tiene que poder leerla: la carpeta de backups de la instancia siempre sirve." />
+            <div class="grupo-iconos">
+                <button type="button" class="btn btn-icono" disabled="@RestaurandoAhora" @onclick="ElegirBackup" aria-label="Elegir el backup"
+                        title="Elegir el .bak. Abre en la carpeta de backups de la instancia.">@((MarkupString)IconosSvg.Carpeta)</button>
+            </div>
+        </div>
+        <div class="fila">
+            <input class="campo" style="max-width:240px" placeholder="Nombre de la base" @bind="_nombreRestaurada" @bind:event="oninput" disabled="@RestaurandoAhora"
+                   title="Nombre con el que queda la base restaurada. También es el nombre del perfil." />
+            <label class="chk" style="margin:0" title="Si ya hay una base con ese nombre, la pisa (RESTORE ... REPLACE). Se pide confirmación.">
+                <input type="checkbox" checked="@_reemplazarRestaurada" disabled="@RestaurandoAhora" @onchange="e => _reemplazarRestaurada = e.Value is true" />
+                <span>Reemplazar si ya existe</span>
+            </label>
+        </div>
+        @if (_errorDeRestauracion is { } errorDeRestauracion)
+        {
+            <div class="error-tarea">
+                <p><b>@errorDeRestauracion.Mensaje</b></p>
+                @if (errorDeRestauracion.Sugerencia is not null)
+                {
+                    <p class="sub">@errorDeRestauracion.Sugerencia</p>
+                }
+            </div>
+        }
+        @if (_confirmandoReemplazo)
+        {
+            <div class="confirmacion">
+                <p>Ya existe <b>@_nombreRestaurada</b> en <b>@ConexionActual()?.Server</b>. <b>Se van a perder sus datos</b> y se reemplaza por el backup.</p>
+                <div class="acciones">
+                    <button type="button" class="btn btn-primario" @onclick="Restaurar">Reemplazar</button>
+                    <button type="button" class="btn btn-secundario" @onclick="() => _confirmandoReemplazo = false">Cancelar</button>
+                </div>
+            </div>
+        }
+    }
+    @if (ConexionActual() is { } conexionDeLaBase)
+    {
+        <p class="sub">en @conexionDeLaBase.ToString()</p>
+    }
+    @if (_errorDeBases is not null)
+    {
+        <p class="sub estado-advertencia">@_errorDeBases</p>
+    }
+
+    @if (ConexionActual() is not null && PerfilDeLaBase is null)
+    {
+        <label class="chk" title="La conexión usa Encrypt=True. Un SQL local suele tener un certificado autofirmado: sin confiar en él, la conexión falla.">
+            <input type="checkbox" checked="@_confiarEnCertificado" @onchange="e => _confiarEnCertificado = e.Value is true" />
+            <span>Confiar en el certificado del servidor (desarrollo local)</span>
+        </label>
+        @if (ConexionActual() is { UseIntegratedSecurity: false } conCredencialSql)
+        {
+            <label class="chk" title="Preparar la base y migrar necesitan una cuenta administradora del servidor (sysadmin). La credencial SQL de la conexión guardada sólo se usa para listar las bases.">
+                <input type="checkbox" checked="@_administrarConWindows" @onchange="e => _administrarConWindows = e.Value is true" />
+                <span>Administrar la base con mi usuario de Windows en lugar de @conCredencialSql.User (recomendado)</span>
+            </label>
+        }
+    }
+    @if (_confirmandoDesdeCero)
+    {
+        <div class="confirmacion">
+            <p><b>Se van a borrar y regenerar las migraciones del checkout</b> y a crear <b>@_nombreBaseNueva.Trim()</b> en <b>@ConexionActual()?.Server</b> con todas las migraciones (dev.ps1 db 30). Después se crea su perfil y se verifica.</p>
+            <label class="chk">
+                <input type="checkbox" checked="@_cargarDatosIdempotentes" @onchange="e => _cargarDatosIdempotentes = e.Value is true" />
+                <span>Cargar datos idempotentes</span>
+            </label>
+            <div class="acciones">
+                <button type="button" class="btn btn-primario" @onclick="CrearDesdeCero">Crear</button>
+                <button type="button" class="btn btn-secundario" @onclick="() => _confirmandoDesdeCero = false">Cancelar</button>
+            </div>
+        </div>
+    }
+    <div class="acciones">
+        @if (_restaurar)
+        {
+            <button type="button" class="btn btn-primario" disabled="@(!PuedeRestaurar)" @onclick="PedirRestaurar"
+                    title="Restaura el backup (SIMPLE, logs achicados y ajustes de desarrollo), crea su perfil, lo pone en uso, prepara la base (dev.ps1 db adopt) y la verifica.">Restaurar y crear perfil</button>
+        }
+        else if (_baseNueva)
+        {
+            <button type="button" class="btn btn-primario" disabled="@(Ocupado || !PuedeUsarBase || _confirmandoDesdeCero)" @onclick="PedirCrearDesdeCero"
+                    title="Crea el perfil, lo pone en uso, crea la base con todas las migraciones y los usuarios por dominio (dev.ps1 db 30) y la verifica.">Crear base y perfil</button>
+        }
+        else
+        {
+            <button type="button" class="btn btn-primario" disabled="@(Ocupado || !PuedeUsarBase || PerfilDeLaBase is { Activo: true })" @onclick="UsarBase"
+                    title="Crea el perfil con esta conexión y esta base, lo pone en uso y prepara la base: usuarios SQL por dominio (dev.ps1 db adopt) y verificación. Si ya hay un perfil para esa base, sólo lo pone en uso.">@EtiquetaDeCrear</button>
+        }
+        @if (_lista.Count > 0)
+        {
+            <button type="button" class="btn btn-secundario" @onclick="AlternarAlta">Cancelar</button>
+        }
+    </div>
+    </div>
+    }
+
+
+    @if (_verificacion.Count > 0)
+    {
+        <p class="grupo">
+            Verificación de @_verificado
+            <button type="button" class="btn btn-icono" @onclick="() => _mostrandoVerificacion = !_mostrandoVerificacion"
+                    aria-label="@(_mostrandoVerificacion ? "Ocultar la verificación" : "Mostrar la verificación")" title="@(_mostrandoVerificacion ? "Ocultar la verificación" : "Mostrar la verificación")">
+                @((MarkupString)(_mostrandoVerificacion ? IconosSvg.Ocultar : IconosSvg.Mostrar))
+            </button>
+        </p>
+        @if (_mostrandoVerificacion)
+        {
+            <table class="grilla-disco">
+                <thead>
+                    <tr><th>Identidad</th><th>Estado</th><th>Usuario</th><th>Catálogo</th><th>Detalle</th></tr>
+                </thead>
+                <tbody>
+                    @foreach (var fila in _verificacion)
+                    {
+                        <tr>
+                            <td>@fila.Identidad</td>
+                            <td class="@(fila.Aprobada ? "estado-exito" : "estado-error")">@(fila.Aprobada ? "aprobada" : "fallida")</td>
+                            <td class="mono">@fila.Usuario</td>
+                            <td class="mono">@fila.Catalogo</td>
+                            <td>@fila.Detalle</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        }
+    }
+}
+
+@* Sólo lo que se lanza desde acá (restaurar, crear desde cero, preparar): el 31 se ve en Migraciones. Siguen aunque
+   se cierre DevTools: al volver, el avance está acá. *@
+@if (_fuenteTarea && Tarea.Estado?.Accion is TareaDePerfiles.AccionPreparar or TareaDePerfiles.AccionCrearBase or TareaDePerfiles.AccionRestaurar)
+{
+    <AvanceDeTarea />
+}
+
+@if (SalidaEnCurso || !string.IsNullOrEmpty(TextoDeSalida))
+{
+    <p class="grupo">
+        Salida de dev.ps1 @(SalidaEnCurso ? "(en curso...)" : string.Empty)
+        <button type="button" class="btn btn-icono" @onclick="() => _mostrandoSalida = !_mostrandoSalida"
+                aria-label="@(_mostrandoSalida ? "Ocultar la salida" : "Mostrar la salida")" title="@(_mostrandoSalida ? "Ocultar la salida" : "Mostrar la salida")">
+            @((MarkupString)(_mostrandoSalida ? IconosSvg.Ocultar : IconosSvg.Mostrar))
+        </button>
+    </p>
+    @if (_mostrandoSalida)
+    {
+        @* min-height y flex-shrink: dentro del contenido flexible el bloque se achicaba hasta mostrar una sola línea. *@
+        <pre class="salida" style="min-height:200px; flex-shrink:0">@TextoDeSalida</pre>
+    }
+}

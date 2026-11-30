@@ -26,16 +26,13 @@ public sealed class TransferenciaDeConfiguracion
 
     private readonly SavedConnectionsRepository _conexiones;
     private readonly DomainRepository _dominios;
-    private readonly ProfileRepository _perfiles;
 
     public TransferenciaDeConfiguracion(
         SavedConnectionsRepository conexiones,
-        DomainRepository dominios,
-        ProfileRepository perfiles)
+        DomainRepository dominios)
     {
         _conexiones = conexiones;
         _dominios = dominios;
-        _perfiles = perfiles;
     }
 
     /// <summary>
@@ -64,18 +61,6 @@ public sealed class TransferenciaDeConfiguracion
 
         Dominios = _dominios.GetAll()
             .Select(dominio => new Seleccionable<string> { Valor = dominio, Etiqueta = dominio })
-            .ToList(),
-
-        PerfilesDeTye = _perfiles.GetProfileNames()
-            .Select(nombre => new Seleccionable<PerfilExportado>
-            {
-                Valor = new PerfilExportado
-                {
-                    Nombre = nombre,
-                    Servicios = (_perfiles.GetProfileServices(nombre) ?? []).ToList()
-                },
-                Etiqueta = nombre
-            })
             .ToList()
     };
 
@@ -122,8 +107,7 @@ public sealed class TransferenciaDeConfiguracion
             Origen = Environment.UserName,
             IncluyeContrasenas = seleccion.Contrasenas,
             Conexiones = conexiones,
-            Dominios = Marcados(seleccion.Dominios),
-            PerfilesDeTye = Marcados(seleccion.PerfilesDeTye)
+            Dominios = Marcados(seleccion.Dominios)
         };
     }
 
@@ -200,25 +184,8 @@ public sealed class TransferenciaDeConfiguracion
             dominiosNuevos++;
         }
 
-        var perfilesPropios = _perfiles.GetProfileNames().ToHashSet(StringComparer.OrdinalIgnoreCase);
-        int perfilesNuevos = 0, perfilesRepetidos = 0;
-        foreach (var perfil in paquete.PerfilesDeTye)
-        {
-            if (string.IsNullOrWhiteSpace(perfil.Nombre)) continue;
-
-            if (!perfilesPropios.Add(perfil.Nombre))
-            {
-                perfilesRepetidos++;
-                continue;
-            }
-
-            _perfiles.SaveProfile(perfil.Nombre, perfil.Servicios);
-            perfilesNuevos++;
-        }
-
         return new ResultadoDeImportacion(
             conexionesNuevas, conexionesRepetidas,
-            dominiosNuevos, dominiosRepetidos,
-            perfilesNuevos, perfilesRepetidos);
+            dominiosNuevos, dominiosRepetidos);
     }
 }

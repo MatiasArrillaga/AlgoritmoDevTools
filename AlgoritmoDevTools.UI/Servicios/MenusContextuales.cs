@@ -2,7 +2,8 @@
 using AlgoritmoDevTools.Integrations.SoftCerealCore;
 using AlgoritmoDevTools.Tools.CommandsMaker.Services;
 using AlgoritmoDevTools.Tools.MarkdownConverter.Services;
-using AlgoritmoDevTools.Tools.SecretsManager.Services;
+using AlgoritmoDevTools.Integrations.SoftCerealCore.Perfiles;
+using AlgoritmoDevTools.Tools.Perfiles.Services;
 
 namespace AlgoritmoDevTools.UI.Servicios;
 
@@ -51,11 +52,11 @@ public sealed class MenusContextuales
 
             new MenuDeHerramienta
             {
-                Herramienta = "Secrets Manager",
-                Que = "Restaurar los secretos y apuntar el proyecto a una conexión guardada.",
-                EstaInstalado = MenuContextualSecretos.EstaInstalado,
-                Instalar = () => MenuContextualSecretos.TryInstalar(_conexiones.GetAll()),
-                Quitar = MenuContextualSecretos.TryDesinstalar
+                Herramienta = "Perfiles de desarrollo",
+                Que = "Cambiar el perfil de AlgoritmoCore (dev.ps1 use) sin abrir la aplicación.",
+                EstaInstalado = MenuContextualPerfiles.EstaInstalado,
+                Instalar = () => MenuContextualPerfiles.TryInstalar(PerfilesService.Shared.Perfiles()),
+                Quitar = MenuContextualPerfiles.TryDesinstalar
             },
 
             new MenuDeHerramienta

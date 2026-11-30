@@ -33,12 +33,12 @@
         @if (_leyendoSecretos)
         {
             <p class="tarjeta-valor sin-dato"><span class="girando"></span> Leyendo...</p>
-            <p class="tarjeta-detalle">Consultando los secretos del proyecto.</p>
+            <p class="tarjeta-detalle">Leyendo el perfil de desarrollo.</p>
         }
         else if (_haySecreto)
         {
             <p class="tarjeta-valor">@_baseDeDatos</p>
-            <p class="tarjeta-detalle">en <span class="mono">@_servidor</span></p>
+            <p class="tarjeta-detalle">en <span class="mono">@_servidor</span> · perfil <b>@_perfilDeDesarrollo</b></p>
             @if (_entornoConOtraBase is not null)
             {
                 <p class="tarjeta-detalle estado-advertencia">
@@ -49,7 +49,7 @@
         else
         {
             <p class="tarjeta-valor sin-dato">Sin configurar</p>
-            <p class="tarjeta-detalle">El secreto Development no está puesto.</p>
+            <p class="tarjeta-detalle">@_perfilDeDesarrollo</p>
         }
     </div>
 
@@ -63,10 +63,6 @@
         else
         {
             <p class="tarjeta-valor">@_serviciosActivos <span class="de">de @_totalDeServicios</span></p>
-            @if (_perfil is not null)
-            {
-                <p class="tarjeta-detalle">Perfil <b>@_perfil</b></p>
-            }
             @* Acotado: son todos los nombres activos y sin tope la fila crece hasta sacar la tarjeta del disco de la ventana. *@
             <p class="tarjeta-detalle acotado">
                 @if (_hayYamlGenerado)
@@ -75,7 +71,7 @@
                 }
                 else
                 {
-                    @("Todavía no generaste el archivo: levantan todos.")
+                    @("El perfil no tiene una selección guardada: levantan todos.")
                 }
             </p>
         }

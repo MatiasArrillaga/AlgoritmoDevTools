@@ -4,6 +4,7 @@ using AlgoritmoDevTools.Tools.TyeServiceSelector.Services.Entorno;
 using AlgoritmoDevTools.UI.Servicios;
 using Microsoft.Win32;
 using AlgoritmoDevTools.Integrations.SoftCerealCore;
+using AlgoritmoDevTools.Integrations.SoftCerealCore.Perfiles;
 using AlgoritmoDevTools.Tools.CommandsMaker.Services;
 using System.Diagnostics;
 using System.Drawing;
@@ -27,15 +28,14 @@ namespace AlgoritmoDevTools.Shell.Widget;
 /// </para>
 ///
 /// El estado se relee al abrir el menú y después de cada acción, nunca por polling:
-/// <see cref="SecretService.RefreshSecrets"/> levanta PowerShell y tarda uno o dos segundos.
+/// leer el perfil es leer archivos, pero el menú no necesita estar al día mientras está cerrado.
 /// </summary>
 internal sealed class WidgetContext : ApplicationContext
 {
     private const string TITULO = "Algoritmo DevTools";
 
     private readonly NotifyIcon _icono;
-    private readonly SecretService _secretos = SecretService.Shared;
-    private readonly SavedConnectionsRepository _conexiones = new(new ToolStorage("Shared"));
+    private readonly PerfilesService _perfiles = PerfilesService.Shared;
     private readonly DomainRepository _dominios = new(new ToolStorage("CommandsMaker"));
 
     /// <summary>
@@ -83,7 +83,7 @@ internal sealed class WidgetContext : ApplicationContext
 
         menu.Items.Add(new ToolStripMenuItem(TextoDeConexionActual()) { Enabled = false });
         menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add(ItemSecretos());
+        menu.Items.Add(ItemPerfiles());
         menu.Items.Add(ItemComandos());
         menu.Items.Add(new ToolStripSeparator());
 
@@ -99,26 +99,25 @@ internal sealed class WidgetContext : ApplicationContext
         MenuDelTema.Aplicar(menu);
     }
 
-    private ToolStripMenuItem ItemSecretos()
+    /// <summary>Un ítem por perfil configurado (dev.ps1 use) y el diálogo para elegir; el activo va marcado.</summary>
+    private ToolStripMenuItem ItemPerfiles()
     {
-        var raiz = new ToolStripMenuItem("Secretos");
-        raiz.DropDownItems.Add("Restaurar secretos", null, (_, _) => EjecutarYRefrescar(SecretosSinVentana.Restaurar));
-
-        var conexiones = _conexiones.GetAll().Where(c => !string.IsNullOrWhiteSpace(c.BaseEfectiva)).ToList();
-        if (conexiones.Count > 0)
+        var raiz = new ToolStripMenuItem("Perfil");
+        var configurados = _perfiles.Perfiles().Where(p => p.Estado == EstadoDelPerfil.Configurado).ToList();
+        foreach (var perfil in configurados)
+        {
+            var nombre = perfil.Nombre;
+            raiz.DropDownItems.Add(new ToolStripMenuItem(
+                Tools.Perfiles.Services.MenuContextualPerfiles.TextoDePerfil(perfil), null,
+                (_, _) => EjecutarYRefrescar(() => PerfilesSinVentana.Usar(nombre)))
+            { Checked = perfil.Activo });
+        }
+        if (configurados.Count > 0)
         {
             raiz.DropDownItems.Add(new ToolStripSeparator());
-            foreach (var conexion in conexiones)
-            {
-                var id = conexion.Id;
-                raiz.DropDownItems.Add(
-                    MenuContextualSecretosTexto(conexion), null,
-                    (_, _) => EjecutarYRefrescar(() => SecretosSinVentana.Aplicar(id)));
-            }
         }
-
-        raiz.DropDownItems.Add(new ToolStripSeparator());
-        raiz.DropDownItems.Add("Elegir base...", null, (_, _) => EjecutarYRefrescar(SecretosSinVentana.Elegir));
+        raiz.DropDownItems.Add("Elegir perfil...", null, (_, _) => EjecutarYRefrescar(PerfilesSinVentana.Elegir));
+        raiz.Enabled = _perfiles.Disponible;
         return raiz;
     }
 
@@ -229,19 +228,17 @@ internal sealed class WidgetContext : ApplicationContext
         _icono.ContextMenuStrip?.BeginInvoke(new Action(() => _manteniendoAbierto = false));
     }
 
-    private static string MenuContextualSecretosTexto(SavedConnection conexion)
-        => Tools.SecretsManager.Services.MenuContextualSecretos.TextoDeConexion(conexion);
-
     // --- Estado -------------------------------------------------------------
 
     /// <summary>Lo que muestra el encabezado del menú y el tooltip del icono.</summary>
     private string TextoDeConexionActual()
     {
-        var cs = _secretos.GetConnectionString(Constantes.SecretKeys.Development);
-        if (cs is null) return "Secreto Development no configurado";
-
-        var partes = ConnectionStringParser.Parse(cs);
-        var texto = $"Server: {partes.GetValueOrDefault("Server", "-")}   —   Base: {partes.GetValueOrDefault("Database", "-")}";
+        var activo = _perfiles.Activo;
+        if (activo is not { Estado: EstadoDelPerfil.Configurado })
+        {
+            return _perfiles.Resumen();
+        }
+        var texto = $"{activo.Nombre}: {activo.Servidor}   —   Base: {activo.Catalogo}";
 
         // El entorno que está corriendo puede haber arrancado con otra: avisarlo acá es barato y es
         // lo primero que se mira cuando algo no cuadra con los datos.
@@ -259,14 +256,8 @@ internal sealed class WidgetContext : ApplicationContext
     {
         Task.Run(() =>
         {
-            try
-            {
-                _secretos.RefreshSecrets();
-            }
-            catch
-            {
-                // Sin secretos el widget sigue sirviendo: el encabezado lo va a decir.
-            }
+            // Leer el perfil es leer archivos: va fuera del hilo de UI sólo para no demorar el menú.
+            _ = _perfiles.Activo;
         }).ContinueWith(_ => ActualizarTooltip(), TaskScheduler.Default);
     }
 

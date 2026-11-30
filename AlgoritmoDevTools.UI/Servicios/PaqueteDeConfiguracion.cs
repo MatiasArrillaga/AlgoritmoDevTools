@@ -36,11 +36,9 @@ public sealed class PaqueteDeConfiguracion
 
     public List<string> Dominios { get; set; } = [];
 
-    public List<PerfilExportado> PerfilesDeTye { get; set; } = [];
-
     /// <summary>Si no trae nada, no tiene sentido importarlo. Se calcula, no se guarda.</summary>
     [JsonIgnore]
-    public bool EstaVacio => Conexiones.Count == 0 && Dominios.Count == 0 && PerfilesDeTye.Count == 0;
+    public bool EstaVacio => Conexiones.Count == 0 && Dominios.Count == 0;
 }
 
 /// <summary>
@@ -61,14 +59,6 @@ public sealed class ConexionExportada
     public bool SeguridadIntegrada { get; set; }
 }
 
-/// <summary>Un perfil del selector de servicios: el nombre y qué servicios deja activos.</summary>
-public sealed class PerfilExportado
-{
-    public string Nombre { get; set; } = string.Empty;
-
-    public List<string> Servicios { get; set; } = [];
-}
-
 /// <summary>
 /// Qué entró y qué ya estaba. La importación no pisa nada, así que lo repetido no es un error: es lo
 /// que hay que poder contarle al usuario para que entienda por qué el número no da con el archivo.
@@ -77,11 +67,9 @@ public sealed record ResultadoDeImportacion(
     int ConexionesNuevas,
     int ConexionesRepetidas,
     int DominiosNuevos,
-    int DominiosRepetidos,
-    int PerfilesNuevos,
-    int PerfilesRepetidos)
+    int DominiosRepetidos)
 {
-    public int TotalNuevo => ConexionesNuevas + DominiosNuevos + PerfilesNuevos;
+    public int TotalNuevo => ConexionesNuevas + DominiosNuevos;
 
-    public int TotalRepetido => ConexionesRepetidas + DominiosRepetidos + PerfilesRepetidos;
+    public int TotalRepetido => ConexionesRepetidas + DominiosRepetidos;
 }

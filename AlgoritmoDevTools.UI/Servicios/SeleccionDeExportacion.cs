@@ -23,13 +23,10 @@ public sealed class SeleccionDeExportacion
 
     public List<Seleccionable<string>> Dominios { get; init; } = [];
 
-    public List<Seleccionable<PerfilExportado>> PerfilesDeTye { get; init; } = [];
-
     /// <summary>Sin nada marcado no hay archivo que escribir, y el botón de exportar queda apagado.</summary>
     public bool NoHayNadaMarcado =>
         !Conexiones.Any(elemento => elemento.Marcado) &&
-        !Dominios.Any(elemento => elemento.Marcado) &&
-        !PerfilesDeTye.Any(elemento => elemento.Marcado);
+        !Dominios.Any(elemento => elemento.Marcado);
 }
 
 /// <summary>Un elemento del árbol: el dato, con qué nombre se muestra y si está marcado.</summary>

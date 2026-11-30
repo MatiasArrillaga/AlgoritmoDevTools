@@ -1,6 +1,7 @@
 ﻿using AlgoritmoDevTools.Core.Infrastructure;
 using AlgoritmoDevTools.Core.Theming;
 using AlgoritmoDevTools.Integrations.SoftCerealCore;
+using AlgoritmoDevTools.Integrations.SoftCerealCore.Perfiles;
 using AlgoritmoDevTools.Tools.DiskCleaner.Model;
 using AlgoritmoDevTools.Tools.DiskCleaner.Services;
 using AlgoritmoDevTools.Tools.ModelDriftChecker.Services;
@@ -25,7 +26,8 @@ public partial class Home : IDisposable
 
     private const int ServiciosQueSeListan = 6;
 
-    private readonly SecretService _secretos = SecretService.Shared;
+    private readonly PerfilesService _perfiles = PerfilesService.Shared;
+    private string _perfilDeDesarrollo = string.Empty;
 
     /// <summary>
     /// Nombre de pila. Las cuentas del dominio vienen como "Nombre.Apellido" y saludar con el
@@ -40,7 +42,6 @@ public partial class Home : IDisposable
     private long _discoTotal;
     private long _discoOcupado;
     private string? _rama;
-    private string? _perfil;
     private int _serviciosActivos;
     private int _totalDeServicios;
     private bool _haySecreto;
@@ -57,19 +58,16 @@ public partial class Home : IDisposable
 
     protected override void OnInitialized()
     {
-        // Los secretos los lee el armazón una sola vez al arrancar, y puede no haber terminado
-        // cuando esta pantalla se dibuja: por eso además de leerlos ahora se escucha el aviso.
-        _secretos.SecretsChanged += AlLlegarLosSecretos;
+        // El perfil puede cambiar con la pantalla abierta (Perfiles, la barra o una consola): se escucha el aviso.
+        _perfiles.Cambio += AlLlegarLosSecretos;
 
         LeerSecretos();
-        _leyendoSecretos = !_haySecreto;
+        _leyendoSecretos = false;
 
         LeerServicios();
         LeerBaseline();
         LeerDisco();
 
-        _perfil = ConfiguracionDevTools.Compartida.UltimoPerfilDeTye;
-        if (string.IsNullOrWhiteSpace(_perfil)) _perfil = null;
 
         _hayAlgoritmoCore = Directory.Exists(RutasDeTrabajo.AlgoritmoCore);
         if (_hayAlgoritmoCore) _rama = LeerRamaActual(RutasDeTrabajo.AlgoritmoCore);
@@ -115,17 +113,19 @@ public partial class Home : IDisposable
         StateHasChanged();
     });
 
-    public void Dispose() => _secretos.SecretsChanged -= AlLlegarLosSecretos;
+    public void Dispose() => _perfiles.Cambio -= AlLlegarLosSecretos;
 
     private void LeerSecretos()
     {
-        var cadena = _secretos.GetConnectionString(Constantes.SecretKeys.Development);
-        if (cadena is null) return;
-
-        var partes = ConnectionStringParser.Parse(cadena);
-        _servidor = partes.GetValueOrDefault("Server", "-");
-        _baseDeDatos = partes.GetValueOrDefault("Database", "-");
-        _haySecreto = true;
+        var activo = _perfiles.Activo;
+        _haySecreto = activo is { Estado: EstadoDelPerfil.Configurado };
+        _perfilDeDesarrollo = _haySecreto ? activo!.Nombre : _perfiles.Resumen();
+        if (!_haySecreto)
+        {
+            return;
+        }
+        _servidor = activo!.Servidor ?? "-";
+        _baseDeDatos = activo.Catalogo ?? "-";
 
         // Si el entorno se levantó con otra base, los servicios siguen con aquélla: la leen al
         // arrancar y no vuelven a mirarla. Mostrar sólo la configurada haría creer que es la que
@@ -138,12 +138,28 @@ public partial class Home : IDisposable
     {
         if (!File.Exists(TyeServiceToggler.MasterYamlPath)) return;
 
-        var servicios = TyeServiceToggler.ReadServices();
+        // Las APIs del maestro, sin sidecars ni la UI externa: son las que se eligen en el perfil.
+        var catalogo = _perfiles.Catalogo();
+        var elegibles = catalogo?.Servicios().Where(s => s.PorDefecto && s.Tipo != "frontend").ToList() ?? [];
+        var servicios = TyeServiceToggler.ReadServices()
+            .Where(s => elegibles.Any(e => e.Id.Equals(s.Name, StringComparison.OrdinalIgnoreCase) || e.AppId.Equals(s.Name, StringComparison.OrdinalIgnoreCase)))
+            .ToList();
         _totalDeServicios = servicios.Count;
-        _hayYamlGenerado = File.Exists(TyeServiceToggler.GeneratedYamlPath);
 
-        var activos = servicios.Where(s => s.Enabled).Select(s => ConMayuscula(s.Name)).ToList();
-        _serviciosActivos = _hayYamlGenerado ? activos.Count : servicios.Count;
+        // La selección vive en el perfil de desarrollo activo (SOFTCEREALCORE_TYE_SERVICES); sin selección levantan todos.
+        var activo = _perfiles.Activo;
+        var ids = activo is null || catalogo is null
+            ? null
+            : LectorDeServiciosDev.Expandir(
+                Path.Combine(RutasDeTrabajo.AlgoritmoCore, "Dev", "services.env"),
+                _perfiles.Lector.ServiciosTye(activo.Nombre),
+                elegibles);
+        _hayYamlGenerado = ids is not null;
+        var activos = servicios
+            .Where(s => ids is null || elegibles.Any(e => ids.Contains(e.Id) && (e.Id == s.Name || e.AppId == s.Name)))
+            .Select(s => ConMayuscula(s.Name))
+            .ToList();
+        _serviciosActivos = activos.Count;
 
         if (!_hayYamlGenerado) return;
 

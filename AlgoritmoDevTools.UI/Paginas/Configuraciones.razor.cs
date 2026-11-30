@@ -14,6 +14,7 @@ public enum Seccion
 {
     Apariencia,
     Repositorios,
+    PerfilesDeDesarrollo,
     Inicio,
     MenuContextual,
     VisualStudio,
@@ -38,6 +39,7 @@ public partial class Configuraciones : IDisposable
     [
         new(Seccion.Apariencia, "General", "Apariencia"),
         new(Seccion.Repositorios, "General", "Repositorios"),
+        new(Seccion.PerfilesDeDesarrollo, "General", "Perfiles de desarrollo"),
         new(Seccion.Inicio, "Integración con Windows", "Inicio con Windows"),
         new(Seccion.MenuContextual, "Integración con Windows", "Menú contextual"),
         new(Seccion.VisualStudio, "Integración con Visual Studio", "Extensiones"),
@@ -449,18 +451,16 @@ public partial class Configuraciones : IDisposable
         Reinicio.Reiniciar();
     }
 
-    /// <summary>Qué trae el paquete, en palabras: "5 conexiones, 13 dominios y 3 perfiles de Tye".</summary>
+    /// <summary>Qué trae el paquete, en palabras: "5 conexiones y 13 dominios".</summary>
     private static string Contenido(PaqueteDeConfiguracion paquete) => Enumerar(
         (paquete.Conexiones.Count, "conexión", "conexiones"),
-        (paquete.Dominios.Count, "dominio", "dominios"),
-        (paquete.PerfilesDeTye.Count, "perfil de Tye", "perfiles de Tye")) ?? "nada";
+        (paquete.Dominios.Count, "dominio", "dominios")) ?? "nada";
 
     private static string Resumen(ResultadoDeImportacion resultado)
     {
         var agregado = Enumerar(
             (resultado.ConexionesNuevas, "conexión", "conexiones"),
-            (resultado.DominiosNuevos, "dominio", "dominios"),
-            (resultado.PerfilesNuevos, "perfil de Tye", "perfiles de Tye"));
+            (resultado.DominiosNuevos, "dominio", "dominios"));
 
         if (agregado is null)
         {

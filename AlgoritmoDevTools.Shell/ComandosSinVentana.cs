@@ -10,7 +10,7 @@ namespace AlgoritmoDevTools.Shell;
 /// sin abrir la ventana del Shell.
 ///
 /// Acá no se confirma nada ni se avisa el resultado, al revés que en
-/// <see cref="SecretosSinVentana"/>: copiar al portapapeles no toca el proyecto ni la base, y el
+/// <see cref="PerfilesSinVentana"/>: copiar al portapapeles no toca el proyecto ni la base, y el
 /// comando ya queda listo para pegar. Las únicas ventanas que aparecen son la que pide el nombre
 /// de la migración en Add-Migration, la de elegir dominio, y los errores.
 /// </summary>
@@ -29,14 +29,14 @@ internal static class ComandosSinVentana
     /// </summary>
     public static void Add(string dominio)
         => Copiar(
-            GeneradorDeComandos.AddMigration(dominio, GeneradorDeComandos.NombreDeMigracionSugerido(dominio)),
+            () => GeneradorDeComandos.AddMigration(dominio, GeneradorDeComandos.NombreDeMigracionSugerido(dominio)),
             dominio);
 
     public static void Remove(string dominio)
-        => Copiar(GeneradorDeComandos.RemoveMigration(dominio), dominio);
+        => Copiar(() => GeneradorDeComandos.RemoveMigration(dominio), dominio);
 
     public static void Update(string dominio)
-        => Copiar(GeneradorDeComandos.UpdateDatabase(dominio), dominio);
+        => Copiar(() => GeneradorDeComandos.UpdateDatabase(dominio), dominio);
 
     /// <summary>
     /// Cambia el dominio activo del menú. Es el primer paso del flujo: con 16 ítems de presupuesto
@@ -73,10 +73,13 @@ internal static class ComandosSinVentana
     /// avisa el error, que de otro modo pasaría desapercibido y dejaría pegar el comando anterior
     /// creyendo que es el nuevo.
     /// </summary>
-    private static void Copiar(string comando, string dominio)
+    private static void Copiar(Func<string> armar, string dominio)
     {
         try
         {
+            // Sin perfil activo el generador no tiene conexión: el error se muestra en lugar de copiar algo inútil.
+            var comando = armar();
+
             // copy: true es lo que deja el texto en el portapapeles DESPUÉS de que este proceso
             // termina. Sin eso, el comando se perdería al salir, que es lo que pasa siempre acá:
             // el exe arranca, copia y se cierra enseguida.

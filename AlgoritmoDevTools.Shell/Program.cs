@@ -1,13 +1,7 @@
-﻿using AlgoritmoDevTools.Core.Abstractions;
-using AlgoritmoDevTools.Tools.CommandsMaker;
-using AlgoritmoDevTools.Tools.CommandsMaker.Services;
-using AlgoritmoDevTools.Tools.MarkdownConverter;
-using AlgoritmoDevTools.Tools.ModelDriftChecker;
-using AlgoritmoDevTools.Tools.SecretsManager;
-using AlgoritmoDevTools.Tools.SecretsManager.Services;
+﻿using AlgoritmoDevTools.Tools.CommandsMaker.Services;
+using AlgoritmoDevTools.Tools.Perfiles.Services;
 using AlgoritmoDevTools.Core.Infrastructure;
 using AlgoritmoDevTools.Tools.DiskCleaner.Services;
-using AlgoritmoDevTools.Tools.TyeServiceSelector;
 using AlgoritmoDevTools.UI.Servicios;
 
 namespace AlgoritmoDevTools.Shell;
@@ -32,25 +26,18 @@ static class Program
         // borrar: mientras corría lo estaba usando este mismo proceso.
         Actualizador.LimpiarAnterior();
 
+        // El menú del explorador de una versión anterior ofrecía acciones sobre user-secrets: se reemplaza por el de perfiles.
+        MenuContextualPerfiles.MigrarGrupoViejo();
+
         // El menu contextual del explorador invoca este mismo exe con argumentos. Se resuelve la
         // accion y se sale sin abrir la ventana: levantar el Shell entero para una accion suelta es
         // pesado y molesto.
         if (EjecutarAccionDirecta(args)) return;
 
-        // La ventana HTML es la de siempre a partir de ahora. La clasica sigue disponible con
-        // --clasico mientras las herramientas terminan de migrar, porque todavia viven ahi.
+        // La ventana es la HTML. La clasica de Windows Forms se retiro: un acceso directo viejo con
+        // --clasico cae aca y abre esta.
         Application.Run(new MainFormBlazor());
     }
-
-    /// <summary>Arma las herramientas que se alojan en la ventana clasica.</summary>
-    private static ITool[] CrearHerramientas() =>
-    [
-        new CommandsMakerTool(),
-        new SecretsManagerTool(),
-        new ModelDriftCheckerTool(),
-        new TyeServiceSelectorTool(),
-        new MarkdownConverterTool()
-    ];
 
     /// <summary>
     /// Resuelve los argumentos del menu contextual. Devuelve true si se ejecuto una accion y el
@@ -68,12 +55,6 @@ static class Program
     /// tiene que seguir mientras siga el entorno, y la ventana se cierra mucho antes que eso.
     /// </summary>
     public const string VerboBarra = "--barra";
-
-    /// <summary>
-    /// Abre la ventana clasica de Windows Forms. Sigue siendo la unica que tiene las herramientas
-    /// completas mientras cada una no tenga su pantalla en HTML.
-    /// </summary>
-    public const string VerboClasico = "--clasico";
 
     /// <summary>
     /// Abre la ventana HTML. Es lo que hace el arranque sin argumentos; queda como verbo explicito
@@ -108,24 +89,23 @@ static class Program
                 Application.Run(new MainFormBlazor());
                 return true;
 
-            case VerboClasico:
-                Application.Run(new MainForm(CrearHerramientas()));
-                return true;
-
-            case MenuContextualSecretos.VerboRestaurar:
-                SecretosSinVentana.Restaurar();
-                return true;
-
-            case MenuContextualSecretos.VerboAplicar:
-                if (args.Length > 1 && int.TryParse(args[1], out var idConexion))
-                    SecretosSinVentana.Aplicar(idConexion);
+            case MenuContextualPerfiles.VerboUsar:
+                if (args.Length > 1 && !string.IsNullOrWhiteSpace(args[1]))
+                {
+                    PerfilesSinVentana.Usar(args[1]);
+                }
                 else
-                    MessageBox.Show("Falta el identificador de la conexion. Volve a generar el menu contextual desde el Secrets Manager.",
-                        "Secretos de SoftCerealCore", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                {
+                    PerfilesSinVentana.Elegir();
+                }
                 return true;
 
-            case MenuContextualSecretos.VerboElegir:
-                SecretosSinVentana.Elegir();
+            case MenuContextualPerfiles.VerboElegir:
+                PerfilesSinVentana.Elegir();
+                return true;
+
+            case var verbo when MenuContextualPerfiles.VerbosObsoletos.Contains(verbo):
+                PerfilesSinVentana.AvisarObsoleto();
                 return true;
 
             case MenuContextualComandos.VerboAdd:
