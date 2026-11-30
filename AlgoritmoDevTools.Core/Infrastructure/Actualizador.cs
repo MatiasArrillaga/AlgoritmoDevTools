@@ -309,7 +309,11 @@ public static class Actualizador
     /// Son varios y no uno: cada actualización hecha con el widget abierto deja el suyo, porque el
     /// que estaba en uso no se pudo reutilizar. Se borran todos de una, que es cuando se puede.
     /// </summary>
-    public static void LimpiarAnterior()
+    /// <param name="insistir">
+    /// Reintenta unos segundos cada archivo: se acaba de cerrar el widget que lo ejecutaba y el proceso puede tardar
+    /// un instante más en soltarlo.
+    /// </param>
+    public static void LimpiarAnterior(bool insistir = false)
     {
         var exe = Environment.ProcessPath;
         if (exe is null) return;
@@ -323,7 +327,7 @@ public static class Actualizador
             {
                 try
                 {
-                    File.Delete(viejo);
+                    BorrarViejo(viejo, insistir ? 30 : 1);
                 }
                 catch (Exception)
                 {
@@ -337,6 +341,39 @@ public static class Actualizador
         catch (Exception)
         {
             // Ni siquiera se pudo mirar la carpeta. No es motivo para no abrir.
+        }
+    }
+
+    /// <summary>Si quedaron ejecutables de actualizaciones anteriores sin borrar.</summary>
+    public static bool HayAnteriores()
+    {
+        var exe = Environment.ProcessPath;
+        var carpeta = exe is null ? null : Path.GetDirectoryName(exe);
+        if (carpeta is null) return false;
+
+        try
+        {
+            return Directory.EnumerateFiles(carpeta, Path.GetFileName(exe) + SufijoAnterior + "*").Any();
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
+
+    private static void BorrarViejo(string viejo, int intentos)
+    {
+        for (var intento = 1; ; intento++)
+        {
+            try
+            {
+                File.Delete(viejo);
+                return;
+            }
+            catch (Exception) when (intento < intentos)
+            {
+                Thread.Sleep(100);
+            }
         }
     }
 

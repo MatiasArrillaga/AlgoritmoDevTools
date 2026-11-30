@@ -54,6 +54,10 @@ internal sealed class WidgetContext : ApplicationContext
     /// </summary>
     private bool _manteniendoAbierto;
 
+    /// <summary>Lo dispara la ventana al actualizar (<see cref="ArranqueDelWidget.CerrarParaActualizar"/>) para que el widget se cierre y vuelva con la versión nueva.</summary>
+    private readonly EventWaitHandle _avisoDeCierre = new(false, EventResetMode.AutoReset, ArranqueDelWidget.EventoDeCierre);
+    private readonly RegisteredWaitHandle _esperaDelCierre;
+
     public WidgetContext()
     {
         _icono = new NotifyIcon
@@ -70,6 +74,21 @@ internal sealed class WidgetContext : ApplicationContext
         _icono.ContextMenuStrip.Closing += CancelarCierreAlElegirDominio;
         _icono.DoubleClick += (_, _) => AbrirShell();
         SystemEvents.UserPreferenceChanged += AlCambiarElTemaDeWindows;
+
+        // El aviso llega en un hilo del grupo: Salir tiene que correr en el de la bandeja. El contexto ya existe
+        // porque crear el ContextMenuStrip lo instala.
+        var hiloDeLaBandeja = SynchronizationContext.Current;
+        _esperaDelCierre = ThreadPool.RegisterWaitForSingleObject(_avisoDeCierre, (_, _) =>
+        {
+            if (hiloDeLaBandeja is null)
+            {
+                Salir();
+            }
+            else
+            {
+                hiloDeLaBandeja.Post(_ => Salir(), null);
+            }
+        }, null, Timeout.Infinite, executeOnlyOnce: true);
 
         RefrescarEstado();
     }
@@ -359,6 +378,8 @@ internal sealed class WidgetContext : ApplicationContext
         if (disposing)
         {
             SystemEvents.UserPreferenceChanged -= AlCambiarElTemaDeWindows;
+            _esperaDelCierre.Unregister(null);
+            _avisoDeCierre.Dispose();
             _icono.Dispose();
         }
 

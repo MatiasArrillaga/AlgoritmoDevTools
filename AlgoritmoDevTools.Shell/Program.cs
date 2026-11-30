@@ -23,9 +23,21 @@ static class Program
             args = [];
         }
 
+        // Al abrir la ventana con ejecutables viejos sin borrar, el widget, si está corriendo, es casi
+        // seguro el que los retiene: corre del archivo que la actualización renombró. Se lo cierra para
+        // poder borrarlos y se lo vuelve a levantar, ya con la versión nueva. Sólo al abrir la ventana:
+        // con --widget sería el widget nuevo cerrando y relanzando a otro.
+        var abreLaVentana = args.Length == 0 || args[0] == VerboHtml;
+        var relanzarElWidget = abreLaVentana && Actualizador.HayAnteriores()
+            && ArranqueDelWidget.CerrarParaActualizar(TimeSpan.FromSeconds(10));
+
         // El ejecutable que se corrió de nombre en la última actualización. Recién ahora se puede
         // borrar: mientras corría lo estaba usando este mismo proceso.
-        Actualizador.LimpiarAnterior();
+        Actualizador.LimpiarAnterior(insistir: relanzarElWidget);
+        if (relanzarElWidget)
+        {
+            new ArranqueDelWidget(VerboWidget).Lanzar();
+        }
 
         // El menú del explorador de una versión anterior ofrecía acciones sobre user-secrets: se reemplaza por el de perfiles.
         MenuContextualPerfiles.MigrarGrupoViejo();
