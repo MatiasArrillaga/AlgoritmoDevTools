@@ -333,8 +333,52 @@ html, body {
   color: var(--texto-2);
   font-size: 12px;
 }
-.barra-estado span { padding: 0 14px; }
+.barra-estado span { padding: 0 14px; white-space: nowrap; flex: none; }
 .barra-estado span + span { border-left: 1px solid var(--separador); }
+/* El mensaje ocupa lo que queda en una sola línea: si es largo se corta con "…" y el texto completo queda en el title. */
+.barra-estado span.barra-mensaje { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* El spinner es un span dentro del mensaje: sin esto hereda el padding y el borde de los separadores y se ve ovalado. */
+.barra-estado span.girando {
+  flex: none;
+  padding: 0;
+  margin-right: 6px;
+  border: 2px solid var(--borde-campo);
+  border-top-color: var(--acento);
+}
+
+/* Barra de progreso de la tarea de dev.ps1 (db 30, db 31, db adopt). */
+.barra-progreso {
+  /* El contenido es una columna flex: sin esto, con la salida desplegada la barra se achica a 0 px y desaparece. */
+  flex-shrink: 0;
+  height: 6px;
+  max-width: 640px;
+  margin: 4px 0 10px;
+  border-radius: 3px;
+  background: var(--borde-campo);
+  overflow: hidden;
+}
+.barra-progreso > div { height: 100%; border-radius: 3px; background: var(--acento); transition: width .4s ease; }
+.barra-progreso.exito > div { background: var(--exito); }
+.barra-progreso.error > div { background: var(--error); }
+/* Causa del error de la tarea: a la vista, sin tener que buscarla en la salida. */
+.error-tarea {
+  flex-shrink: 0;
+  max-width: 820px;
+  margin: 0 0 10px;
+  padding: 8px 12px;
+  border-left: 3px solid var(--error);
+  background: color-mix(in srgb, var(--error) 8%, transparent);
+  overflow-wrap: anywhere;
+}
+.error-tarea { position: relative; padding-right: 44px; }
+.error-tarea .copiar-error { position: absolute; top: 4px; right: 4px; }
+.error-tarea p { margin: 2px 0; }
+.error-tarea b { color: var(--error); font-weight: 600; }
+
+/* Sin total conocido (adopt) avanza de forma indeterminada. */
+.barra-progreso.indeterminada > div { width: 30%; animation: progreso-indeterminado 1.4s ease-in-out infinite; }
+@keyframes progreso-indeterminado { from { margin-left: -30%; } to { margin-left: 100%; } }
+@media (prefers-reduced-motion: reduce) { .barra-progreso.indeterminada > div { animation-duration: 4s; } }
 
 /* ---------- Tipografía de contenido ---------- */
 h2 { margin: 0; font-size: 17px; font-weight: 600; }
@@ -525,6 +569,96 @@ h2 { margin: 0; font-size: 17px; font-weight: 600; }
 .btn-secundario { background: var(--boton-2); color: var(--texto); border: 1px solid var(--borde-campo); }
 .btn-secundario:hover { background: var(--boton-2-hover); }
 .btn-secundario:active { background: var(--borde-campo); }
+
+/* Ícono suelto que actúa como botón: sin fondo ni borde, toma el acento al pasar el mouse.
+   El texto va en el title y en el aria-label. */
+.btn-icono, .btn-icono:hover, .btn-icono:active { background: transparent; border: 0; }
+.btn-icono { width: 28px; padding: 0; color: var(--texto-2); transition: color .12s ease; }
+.btn-icono:hover:not(:disabled) { color: var(--acento); }
+.btn-icono svg { width: 16px; height: 16px; fill: currentColor; }
+/* Grupo de botones con ícono: una tira con borde común y separadores entre los botones. */
+.grupo-iconos { display: inline-flex; border: 1px solid var(--borde-campo); border-radius: 6px; overflow: hidden; }
+.grupo-iconos .btn-icono { width: 36px; height: 32px; background: var(--boton-2); }
+.grupo-iconos .btn-icono + .btn-icono { border-left: 1px solid var(--borde-campo); }
+.grupo-iconos .btn-icono:hover:not(:disabled) { background: var(--boton-2-hover); }
+
+/* Botones de texto unidos, como el grupo de íconos: «Correr migración de: [dominio | Todos | Retomar desde X]». */
+/* Sin overflow oculto: la lista de un Desplegable tiene que poder salir del grupo. Las puntas redondeadas las ponen
+   el primer y el último hijo. */
+.grupo-botones { display: inline-flex; border: 1px solid var(--borde-campo); border-radius: 6px; }
+.grupo-botones > :first-child, .grupo-botones > :first-child .desplegable-valor { border-radius: 5px 0 0 5px; }
+.grupo-botones > :last-child, .grupo-botones > :last-child .desplegable-valor { border-radius: 0 5px 5px 0; }
+.grupo-botones button {
+  height: 34px;
+  padding: 0 16px;
+  border: 0;
+  background: var(--boton-2);
+  color: var(--texto);
+  font: inherit;
+  cursor: pointer;
+}
+.grupo-botones button + button { border-left: 1px solid var(--borde-campo); }
+.grupo-botones button:hover:not(:disabled) { background: var(--boton-2-hover); }
+.grupo-botones button:disabled { color: var(--texto-2); cursor: default; opacity: .6; }
+/*
+  Desplegable (Componentes/Desplegable.razor): el valor se ve como texto en negrita con una flechita, pegado al botón
+  que lo antecede ("Desde OperacionesComerciales ▾"), y al hacer clic abre la lista debajo.
+*/
+.desplegable { position: relative; display: inline-flex; }
+.grupo-botones .desplegable + button { border-left: 1px solid var(--borde-campo); }
+.grupo-botones button:has(+ .desplegable) { padding-right: 5px; }
+.desplegable-valor {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 34px;
+  padding: 0 12px 0 0;
+  border: 0;
+  background: var(--boton-2);
+  color: var(--texto);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.grupo-botones .desplegable-valor { padding: 0 12px 0 0; }
+.desplegable-valor:hover:not(:disabled) { background: var(--boton-2-hover); color: var(--acento); }
+.desplegable-valor:disabled { color: var(--texto-2); cursor: default; opacity: .6; }
+.desplegable-flecha { font-size: 11px; opacity: .7; }
+.desplegable-fondo { position: fixed; inset: 0; z-index: 40; }
+.desplegable-lista {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 41;
+  display: flex;
+  flex-direction: column;
+  min-width: 100%;
+  max-height: 320px;
+  overflow-y: auto;
+  padding: 4px 0;
+  border: 1px solid var(--borde-campo);
+  border-radius: 6px;
+  background: var(--fondo-campo);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, .18);
+}
+.desplegable-lista button,
+.grupo-botones .desplegable-lista button {
+  height: auto;
+  padding: 7px 14px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--texto);
+  font: inherit;
+  font-weight: normal;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.desplegable-lista button:hover { background: var(--boton-2-hover); }
+.desplegable-lista button.elegida { font-weight: 600; color: var(--acento); }
+/* Dentro de un título de grupo, el ícono va a la altura del texto. */
+.grupo .btn-icono { height: 18px; width: 22px; vertical-align: middle; margin-left: 6px; }
 
 .campo {
   height: 34px;
@@ -1126,6 +1260,17 @@ select.campo { padding: 0 8px; }
 /* En la lista de servicios el color es el estado: verde arriba, rojo abajo y amarillo mientras se
    esta haciendo algo con el. */
 .barra-luz.abajo { background: var(--error); }
+
+/* Servicios caídos (sin proceso y sin «ready»): rojo si no quedó ninguno arriba, naranja si se cayó alguno.
+   Lo calcula BarraPagina.ClaseDeCaidos; el ícono de la solapa y la luz de la barra desplegada dicen lo mismo. */
+/* Va sobre el .ico-bi y con .shell adelante: el ícono tiene su color fijado (acento, o blanco en los temas oscuros) y
+   sin esto el naranja o el rojo no se veían. Mismo color en la barra desplegada (agarre) y en la pestaña. */
+.shell .barra-solapa.todos-caidos .ico-bi,
+.shell .barra-agarre.todos-caidos .ico-bi { color: var(--error); }
+.shell .barra-solapa.alguno-caido .ico-bi,
+.shell .barra-agarre.alguno-caido .ico-bi { color: var(--advertencia); }
+.barra-luz.todos-caidos { background: var(--error); }
+.barra-luz.alguno-caido { background: var(--advertencia); }
 .barra-luz.enproceso { background: var(--advertencia); }
 
 /* El reinicio queda resaltado cuando la base configurada ya no es con la que se levanto: hace
@@ -1299,3 +1444,43 @@ select.campo { padding: 0 8px; }
 }
 .barra-conexion button:disabled { background: var(--boton-2); border-color: var(--separador); color: var(--texto-2); cursor: default; }
 .barra-conexion .error { color: var(--error); font-size: 12px; width: 100%; }
+
+/* «Ejecutar ▶» al lado de un remedio del Selector: texto chico con el ícono de play, sin el peso de un botón. */
+.btn-ejecutar {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-left: 10px;
+  padding: 2px 8px;
+  border: 1px solid var(--borde-campo);
+  border-radius: 6px;
+  background: var(--boton-2);
+  color: var(--texto);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.btn-ejecutar svg { width: 14px; height: 14px; fill: currentColor; }
+.btn-ejecutar:hover:not(:disabled) { background: var(--boton-2-hover); color: var(--acento); }
+.btn-ejecutar:disabled { opacity: .6; cursor: default; }
+
+/* Tooltip de todo lo que tiene `title` (lo dibuja app.js): el mismo aspecto que el de la navegación y los «?». */
+.tooltip-app {
+  position: fixed;
+  max-width: 360px;
+  padding: 8px 12px;
+  border-radius: 7px;
+  background: var(--tooltip-fondo);
+  color: #fff;
+  font-size: 12.5px;
+  line-height: 1.45;
+  white-space: normal;
+  text-transform: none;
+  letter-spacing: normal;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity .1s ease;
+  z-index: 1000;
+}
+.tooltip-app.visible { opacity: 1; }
+@media (prefers-reduced-motion: reduce) { .tooltip-app { transition: none; } }

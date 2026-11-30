@@ -28,7 +28,7 @@ Si faltara, Microsoft distribuye un instalador de 2 MB, o se puede empaquetar la
 
 ## 3. Cómo arranca
 
-`Program.Main` abre `MainFormBlazor` cuando no hay argumentos. La ventana clásica quedó detrás del verbo `--clasico`, y `--html` sigue funcionando para los accesos directos que ya lo usaban.
+`Program.Main` abre `MainFormBlazor` cuando no hay argumentos. La ventana clásica se retiró; `--html` sigue funcionando para los accesos directos que ya lo usaban.
 
 | Pieza | Archivo | Rol |
 |---|---|---|
@@ -266,7 +266,7 @@ El armazón lo dibuja con `DynamicComponent`. Una entrada sin componente muestra
 | Model Drift Checker | `ModelDriftCheckerPagina` | Migrada |
 | Disk Cleaner | `DiskCleanerPagina` | **Sólo HTML**: nunca tuvo vista clásica |
 
-Las vistas de Windows Forms **siguen en el repositorio** y funcionando bajo `--clasico`. Conviene dejarlas hasta que las pantallas nuevas tengan uso real encima.
+**La ventana clásica y sus vistas de Windows Forms se retiraron el 27/11/2026**, junto con `ITool` y el verbo `--clasico` (un acceso directo viejo con ese verbo abre la ventana HTML). Secrets Manager se reemplazó por Perfiles de desarrollo.
 
 El Disk Cleaner es el primero que nació acá y no tiene equivalente clásico: no implementa `ITool` ni aparece bajo `--clasico`. Es el camino que conviene seguir para una herramienta nueva —está en la sección 7— y además es el que más apoya en el armazón, porque su análisis sobrevive a la pantalla (`SesionDeLimpieza`) y avisa con una pastilla cuando termina.
 

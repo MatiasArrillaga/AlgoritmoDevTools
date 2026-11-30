@@ -32,3 +32,75 @@ document.addEventListener('mousedown', function (evento) {
         window.chrome.webview.postMessage('barra:mover');
     }
 });
+
+
+/*
+  Tooltip con el formato de la aplicación para todo lo que tiene `title` (botones, íconos, combos,
+  casillas). El globo del sistema sale con su demora y su aspecto de Windows y desentona con los de
+  la navegación y los signos de pregunta (data-tooltip), que siguen el tema.
+
+  El texto se mueve de `title` a `data-titulo` al pasar el mouse, así el del sistema no aparece
+  encima. Si Blazor vuelve a escribir `title` (cambió el texto), se toma ese en el próximo paso.
+  Se dibuja en un solo elemento fijo al documento: dentro de un grupo de botones con overflow
+  oculto un ::after quedaría recortado.
+
+  La barra del entorno queda con el del sistema: su ventana mide lo que la barra y el globo no
+  tendría dónde dibujarse.
+*/
+(function () {
+    var globo = null;
+    var actual = null;
+
+    function textoDe(elemento) {
+        var titulo = elemento.getAttribute('title');
+        if (titulo) {
+            elemento.setAttribute('data-titulo', titulo);
+            elemento.removeAttribute('title');
+        }
+        return elemento.getAttribute('data-titulo');
+    }
+
+    function mostrar(elemento) {
+        var texto = textoDe(elemento);
+        if (!texto) return;
+        if (!globo) {
+            globo = document.createElement('div');
+            globo.className = 'tooltip-app';
+            globo.setAttribute('role', 'tooltip');
+        }
+        // Dentro del contenedor del tema: ahí están --tooltip-fondo y el resto de los colores.
+        var contenedor = elemento.closest('[data-tema]') || document.body;
+        if (globo.parentNode !== contenedor) contenedor.appendChild(globo);
+        globo.textContent = texto;
+        globo.style.left = '0px';
+        globo.style.top = '0px';
+        globo.classList.add('visible');
+
+        // Debajo del elemento y dentro de la ventana; si abajo no entra, arriba.
+        var caja = elemento.getBoundingClientRect();
+        var ancho = globo.offsetWidth, alto = globo.offsetHeight, margen = 8;
+        var x = Math.min(Math.max(caja.left, margen), window.innerWidth - ancho - margen);
+        var y = caja.bottom + 6;
+        if (y + alto > window.innerHeight - margen) y = Math.max(caja.top - alto - 6, margen);
+        globo.style.left = x + 'px';
+        globo.style.top = y + 'px';
+        actual = elemento;
+    }
+
+    function ocultar() {
+        if (globo) globo.classList.remove('visible');
+        actual = null;
+    }
+
+    document.addEventListener('mouseover', function (evento) {
+        var elemento = evento.target.closest('[title], [data-titulo]');
+        if (!elemento || elemento.closest('.barra, .barra-solapa, .barra-panel')) return;
+        if (elemento !== actual) mostrar(elemento);
+    });
+    document.addEventListener('mouseout', function (evento) {
+        if (actual && !actual.contains(evento.relatedTarget)) ocultar();
+    });
+    // Un clic suele cambiar la pantalla: el globo no se queda colgado sobre lo que vino después.
+    document.addEventListener('mousedown', ocultar, true);
+    document.addEventListener('scroll', ocultar, true);
+})();
